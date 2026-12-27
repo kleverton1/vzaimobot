@@ -119,12 +119,183 @@ async function verify(id, user) {
   return chat;
 }
 const active = "closed=0 AND paid<qty";
+db.exec(`
+CREATE TABLE IF NOT EXISTS reviews(channel TEXT PRIMARY KEY,status TEXT,description TEXT);
+CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY,user INTEGER,task INTEGER,channel TEXT,title TEXT,reason TEXT,body TEXT,created INTEGER,answer TEXT);
+CREATE INDEX IF NOT EXISTS tickets_user ON tickets(user,created);
+INSERT OR IGNORE INTO reviews SELECT id,'pending','' FROM channels;
+`);
+let panelOwner;
+export async function loadOwner() {
+  const admins = await telegram("getChatAdministrators", {
+    chat_id: CHANNEL_ID,
+  });
+  panelOwner = admins.find((x) => x.status === "creator")?.user.id;
+  console.log("Moderator identified:", Number.isSafeInteger(panelOwner));
+}
+function forbidden(chat) {
+  const raw = [chat.title, chat.username, chat.description]
+    .join(" ")
+    .normalize("NFKC")
+    .toLowerCase();
+  const flat = raw.replace(/[^\p{L}\d+]/gu, "");
+  return /18\s*\+|🔞|🎰|казино|букмекер|азартн|ставки на спорт|ставки на матч|слот машин|покер|рулетк|порно|эротик|интим услуг|секс чат|casino|gambling|betting|sportsbook|porn|xxx|nsfw|onlyfans|adult content|1xbet|1хбет|фрибет|вулкан слот|джекпот|jackpot|pinupbet|bet365|ставкинаспорт|стриптиз|хентай|sexchat|nudes/.test(
+    raw + " " + flat,
+  );
+}
+const rules = "Каналы об азартных играх и с контентом 18+ запрещены.";
+function review(chat, status) {
+  const id = String(chat.id);
+  transaction(() => {
+    run(
+      "INSERT OR REPLACE INTO reviews VALUES(?,?,?)",
+      id,
+      status,
+      chat.description || "",
+    );
+    run(
+      "UPDATE channels SET title=?,handle=? WHERE id=?",
+      chat.title,
+      chat.username || "",
+      id,
+    );
+    if (status === "blocked")
+      run("UPDATE campaigns SET closed=1 WHERE channel=? AND " + active, id);
+  });
+}
+function enforce(chat) {
+  const row = one(
+    "SELECT * FROM reviews r JOIN channels h ON h.id=r.channel WHERE r.channel=?",
+    String(chat.id),
+  );
+  if (
+    row?.status === "approved" &&
+    (forbidden(chat) ||
+      row.title !== chat.title ||
+      row.handle !== chat.username ||
+      row.description !== (chat.description || ""))
+  ) {
+    review(chat, forbidden(chat) ? "blocked" : "pending");
+    throw Object.assign(
+      Error("Данные канала изменились. Задание приостановлено."),
+      { public: true },
+    );
+  }
+  requireThat(row?.status === "approved", "Канал ещё не одобрен.");
+}
+async function moderation(path, user, d) {
+  if (path === "/ticket") {
+    const task = d.task ?? null;
+    const body = String(d.body ?? "").trim();
+    requireThat(
+      body.length > 0 && body.length <= 800,
+      "Опишите проблему (до 800 символов).",
+    );
+    requireThat(
+      one(
+        "SELECT count(*) n FROM tickets WHERE user=? AND created>?",
+        user,
+        Date.now() - 3600000,
+      ).n < 10,
+      "Слишком много обращений. Повторите позже.",
+    );
+    let channel = null,
+      title = null;
+    if (task !== null) {
+      requireThat(
+        Number.isSafeInteger(task) && task >= 0,
+        "Неизвестное задание.",
+      );
+      const info = task
+        ? one(
+            "SELECT c.channel,h.title FROM campaigns c JOIN channels h ON h.id=c.channel WHERE c.id=?",
+            task,
+          )
+        : { channel: String(seed.id), title: seed.title };
+      requireThat(info, "Задание не найдено.");
+      requireThat(
+        !one(
+          "SELECT id FROM tickets WHERE user=? AND task=? AND answer IS NULL",
+          user,
+          task,
+        ),
+        "Жалоба уже рассматривается.",
+      );
+      channel = info.channel;
+      title = info.title;
+    }
+    run(
+      "INSERT INTO tickets(user,task,channel,title,reason,body,created) VALUES(?,?,?,?,?,?,?)",
+      user,
+      task,
+      channel,
+      title,
+      String(d.reason || "Обращение").slice(0, 50),
+      body,
+      Date.now(),
+    );
+  }
+  if (path === "/admin") {
+    requireThat(
+      user === panelOwner && (await member(seed.id, user)).status === "creator",
+      "Нет доступа.",
+    );
+    if (d.answer !== undefined) {
+      const text = String(d.answer).trim();
+      requireThat(text.length > 0 && text.length <= 800, "Введите ответ.");
+      requireThat(
+        run(
+          "UPDATE tickets SET answer=? WHERE id=? AND answer IS NULL",
+          text,
+          d.id,
+        ).changes,
+        "Обращение закрыто.",
+      );
+    } else if (d.status) {
+      const c = one("SELECT * FROM channels WHERE id=?", d.channel);
+      requireThat(
+        c && ["approved", "blocked"].includes(d.status),
+        "Канал не найден.",
+      );
+      if (d.status === "blocked")
+        review({ ...c, username: c.handle }, "blocked");
+      else {
+        const chat = await verify(c.id, c.owner);
+        requireThat(!forbidden(chat), rules);
+        const r = one("SELECT * FROM reviews WHERE channel=?", c.id);
+        if (
+          chat.username !== c.handle ||
+          chat.title !== c.title ||
+          (chat.description || "") !== r.description
+        ) {
+          review(chat, "pending");
+          requireThat(
+            false,
+            "Данные изменились. Обновите список и проверьте канал заново.",
+          );
+        }
+        review(chat, "approved");
+      }
+    }
+    return {
+      queue: all(
+        "SELECT h.*,r.status,r.description FROM channels h JOIN reviews r ON r.channel=h.id ORDER BY r.status='pending' DESC,h.rowid DESC",
+      ),
+      inbox: all("SELECT * FROM tickets ORDER BY answer IS NULL DESC,id DESC"),
+    };
+  }
+  return {};
+}
+
 function snapshot(user) {
   const history = all(
     "SELECT a.channel,a.points,h.title FROM awards a LEFT JOIN channels h ON h.id=a.channel WHERE a.user=?",
     user,
   );
-  const channels = all("SELECT * FROM channels WHERE owner=?", user);
+  const channels = all(
+    "SELECT h.*,r.status FROM channels h JOIN reviews r ON r.channel=h.id WHERE h.owner=?",
+    user,
+  );
   const campaigns = all(
     "SELECT c.*, h.title FROM campaigns c JOIN channels h ON h.id=c.channel WHERE c.owner=? ORDER BY c.id DESC",
     user,
@@ -132,7 +303,7 @@ function snapshot(user) {
   const tasks = all(
     `SELECT c.id,c.price,c.qty-c.paid AS remaining,h.title,h.handle,
  EXISTS(SELECT 1 FROM starts s WHERE s.user=? AND s.campaign=c.id) AS started
- FROM campaigns c JOIN channels h ON h.id=c.channel WHERE ${active} AND c.owner!=?
+ FROM campaigns c JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
  AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=c.channel)
  ORDER BY c.price DESC,c.id DESC`,
     user,
@@ -156,6 +327,11 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    moderator: user === panelOwner,
+    tickets: all(
+      "SELECT id,body,title,answer FROM tickets WHERE user=? ORDER BY id DESC LIMIT 50",
+      user,
+    ),
     history,
     channels,
     campaigns,
@@ -257,7 +433,9 @@ async function receive(m) {
     seed ??= await telegram("getChat");
     const chat = await register(shared.chat_id, user);
     message =
-      "Канал «" + chat.title + "» добавлен. Теперь можно создать задание.";
+      "Канал «" +
+      chat.title +
+      "» добавлен. Статус проверки доступен в разделе «Мои каналы».";
   } catch (e) {
     message = e.public
       ? e.message
@@ -308,7 +486,11 @@ async function avatar(id, res) {
 async function register(id, user) {
   const chat = await verify(id, user);
   const key = String(chat.id);
-  const existing = one("SELECT owner FROM channels WHERE id=?", key);
+  requireThat(!forbidden(chat), rules);
+  const prior = one("SELECT * FROM reviews WHERE channel=?", key);
+  requireThat(prior?.status !== "blocked", "Канал заблокирован модератором.");
+  const existing = one("SELECT * FROM channels WHERE id=?", key);
+  if (prior?.status === "approved") enforce(chat);
   requireThat(
     !existing || existing.owner === user,
     "Канал уже добавлен другим администратором.",
@@ -320,11 +502,14 @@ async function register(id, user) {
     chat.title,
     chat.username,
   );
+  if (prior?.status !== "approved") review(chat, "pending");
+  else enforce(chat);
   return chat;
 }
 async function action(path, user, data) {
   seed ??= await telegram("getChat");
   const id = data.id ?? 0;
+  const panel = await moderation(path, user, data);
   if (path === "/picker") {
     requireThat(ready, "Выбор временно недоступен. Добавьте канал по ссылке.");
     await choose(user);
@@ -355,6 +540,7 @@ async function action(path, user, data) {
       "Выберите свой канал.",
     );
     const chat = await verify(channel, user);
+    enforce(chat);
     transaction(() => {
       if (
         one("SELECT id FROM campaigns WHERE owner=? AND nonce=?", user, nonce)
@@ -405,6 +591,7 @@ async function action(path, user, data) {
       "Задание недоступно. Обновите список.",
     );
     const key = campaign.channel;
+    if (id) enforce(await telegram("getChat", { chat_id: key }));
     const m = await member(key, user);
     subscribed = joined(m);
     if (path === "/start") {
@@ -443,7 +630,7 @@ async function action(path, user, data) {
         run("INSERT INTO awards VALUES(?,?,?)", user, key, campaign.price);
       });
   }
-  return { ...snapshot(user), subscribed };
+  return { ...snapshot(user), ...panel, subscribed };
 }
 export const server = createServer(async (req, res) => {
   const path = req.url.split("?")[0];
@@ -476,6 +663,8 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
+        "/admin",
+        "/ticket",
         "/picker",
         "/channels",
         "/publish",
@@ -514,7 +703,19 @@ if (!demo && PORT !== "0")
       seed = chat;
       console.log("Starter channel public:", Boolean(chat.username));
     })
-    .catch(() => console.warn("Starter channel unavailable"));
+    .catch((e) => console.warn("Starter channel unavailable", e.code));
 
 if (!demo && PORT !== "0")
   configure().catch(() => console.warn("Channel picker unavailable"));
+
+if (!demo && PORT !== "0") {
+  loadOwner().catch(() => console.warn("Moderator unavailable"));
+  if (PORT !== "0")
+    setInterval(
+      () =>
+        loadOwner().catch(() => {
+          panelOwner = undefined;
+        }),
+      300000,
+    ).unref();
+}

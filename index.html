@@ -57,6 +57,7 @@
       color: #6346ef;
     }
     button,
+    textarea,
     input,
     select {
       font: inherit;
@@ -152,6 +153,22 @@
       font-size: 23px;
       letter-spacing: -0.7px;
       margin: 24px 0 12px;
+    }
+    textarea {
+      width: 100%;
+      font: inherit;
+      border: 1px solid #ccd0e0;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    summary {
+      padding: 14px 0;
+      cursor: pointer;
+    }
+    .report {
+      margin: auto;
+      color: #6b5266;
+      font-size: 13px;
     }
     .task-heading {
       margin: 18px 0 10px;
@@ -274,6 +291,7 @@
     article p {
       font-size: 15px;
     }
+    textarea,
     input,
     select {
       display: block;
@@ -494,7 +512,7 @@
                   "task:" + t.id,
                   t.started && t.id ? "Продолжить →" : "Подписаться →",
                   "soft",
-                ),
+                ) + btn("report:" + t.id, "Пожаловаться", "report"),
                 '<span class="badge">+' + t.price + icon("star") + "</span>",
               ),
             )
@@ -505,6 +523,7 @@
       if (page === "channels") {
         view.innerHTML =
           heading +
+          "<p>Каналы об азартных играх и с контентом 18+ запрещены. Продвижение доступно после проверки.</p>" +
           (channels.length
             ? "<p>Выберите канал для продвижения.</p>"
             : "<p>Подключите публичный канал, где вы владелец или администратор.</p>") +
@@ -513,9 +532,11 @@
               card(
                 c.title,
                 "@" + c.handle,
-                campaigns.some((x) => x.channel === c.id && active(x))
-                  ? btn("ads", "Смотреть результаты", "soft")
-                  : btn("create:" + c.id, "Создать задание", "soft"),
+                c.status && c.status !== "approved"
+                  ? "<p>" + labels[c.status] + "</p>"
+                  : campaigns.some((x) => x.channel === c.id && active(x))
+                    ? btn("ads", "Смотреть результаты", "soft")
+                    : btn("create:" + c.id, "Создать задание", "soft"),
                 "",
                 c.id,
               ),
@@ -530,6 +551,7 @@
           "<article><b>Доступно · " +
           balance +
           " Б</b><p>Платите только за подтверждённые подписки. При остановке остаток вернётся на баланс.</p>" +
+          "<p>Каналы об азартных играх и с контентом 18+ запрещены. Продвижение доступно после проверки.</p>" +
           (channels.length ? btn("channels", "Выбрать канал") : add) +
           "</article>" +
           campaigns
@@ -581,9 +603,87 @@
           "</p><p>Мои каналы · " +
           channels.length +
           "</p>" +
+          (state.moderator ? btn("admin", "Админ-панель") : "") +
+          btn("support", "Написать в поддержку", "soft") +
+          btn("tickets", "Мои обращения", "soft") +
           btn("help", "Как это работает", "soft") +
           "</article>";
     }
+    const labels = {
+      pending: "На проверке",
+      approved: "Одобрен",
+      blocked: "Заблокирован",
+    };
+    function adminView() {
+      const { queue, inbox } = state;
+      const pending = queue.filter((c) => c.status === "pending");
+      const ticket = (t) =>
+        "<article><b>#" +
+        t.id +
+        " · " +
+        esc(t.reason) +
+        "</b><p>" +
+        esc(t.title || "Обращение") +
+        " · " +
+        new Date(t.created).toLocaleString("ru") +
+        "</p><p>" +
+        esc(t.body) +
+        "</p>" +
+        (t.channel
+          ? "<small>Канал " +
+            esc(t.channel) +
+            " · Задание №" +
+            t.task +
+            "</small>"
+          : "") +
+        (t.answer
+          ? "<p>Ответ · " + esc(t.answer) + "</p>"
+          : btn("answer:" + t.id, "Ответить и закрыть", "soft")) +
+        (queue.some((c) => c.id === t.channel && c.status !== "blocked")
+          ? btn("block:" + t.channel, "Заблокировать канал", "soft")
+          : "") +
+        "</article>";
+      const channel = (c) =>
+        "<article><b>" +
+        esc(c.title) +
+        "</b><p>" +
+        labels[c.status] +
+        " · " +
+        esc(c.id) +
+        "</p><p>" +
+        esc(c.description || "Нет описания") +
+        "</p>" +
+        btn("inspect:" + c.id, "Открыть @" + esc(c.handle), "soft") +
+        (c.status !== "approved" ? btn("approve:" + c.id, "Одобрить") : "") +
+        (c.status !== "blocked"
+          ? btn("block:" + c.id, "Заблокировать", "soft")
+          : "") +
+        "</article>";
+      view.innerHTML =
+        '<div class="row task-heading"><h1>Модерация</h1>' +
+        btn("admin", "Обновить", "refresh-tasks") +
+        "</div><h2>Жалобы и обращения</h2>" +
+        (inbox
+          .filter((t) => !t.answer)
+          .map(ticket)
+          .join("") || "<p>Новых обращений нет.</p>") +
+        "<h2>На проверке · " +
+        pending.length +
+        "</h2>" +
+        pending.map(channel).join("") +
+        "<details><summary>Остальные каналы</summary>" +
+        queue
+          .filter((c) => c.status !== "pending")
+          .map(channel)
+          .join("") +
+        "</details><details><summary>Закрытые обращения</summary>" +
+        inbox
+          .filter((t) => t.answer)
+          .map(ticket)
+          .join("") +
+        "</details>";
+    }
+
     function task(id) {
       const t = state.tasks.find((x) => x.id === id);
       if (!t) return modal.close();
@@ -601,12 +701,98 @@
           (t.started
             ? btn("open:" + id, "Открыть канал ↗") +
               btn("claim:" + id, "Проверить подписку", "soft")
-            : btn("start:" + id, "Начать задание")),
+            : btn("start:" + id, "Начать задание")) +
+          btn("report:" + id, "Пожаловаться", "report"),
       );
     }
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "admin") {
+        await api("admin");
+        adminView();
+        scrollTo(0, 0);
+        return;
+      }
+      if (key === "inspect")
+        return tg.openTelegramLink(
+          "https://t.me/" + state.queue.find((c) => c.id === value).handle,
+        );
+      if (key === "block")
+        return show(
+          "Заблокировать канал?",
+          "<p>Все активные задания канала остановятся. Остаток бюджета вернётся владельцу.</p>" +
+            btn("ban:" + value, "Заблокировать") +
+            btn("close", "Отмена", "soft"),
+        );
+      if (key === "ban" || key === "approve") {
+        await api("admin", {
+          channel: value,
+          status: key === "ban" ? "blocked" : "approved",
+        });
+        modal.close();
+        return adminView();
+      }
+      if (["report", "support", "answer"].includes(key)) {
+        const report = key === "report",
+          answer = key === "answer";
+        return show(
+          report
+            ? "Пожаловаться"
+            : answer
+              ? "Ответ пользователю"
+              : "Написать в поддержку",
+          '<form data-form="submit' +
+            key +
+            ":" +
+            value +
+            '">' +
+            (report
+              ? '<label>Причина<select name="reason"><option>Азартные игры</option><option>Контент 18+</option><option>Мошенничество</option><option>Другое</option></select></label>'
+              : "") +
+            "<label>" +
+            (answer ? "Ваш ответ" : "Опишите ситуацию") +
+            '<textarea name="body" rows="4" maxlength="800" required></textarea></label><button class="primary">' +
+            (answer ? "Ответить и закрыть" : "Отправить") +
+            "</button></form>",
+        );
+      }
+      if (key === "submitanswer") {
+        await api("admin", { id, answer: form.elements.body.value });
+        modal.close();
+        return adminView();
+      }
+      if (key === "submitreport" || key === "submitsupport") {
+        await api("ticket", {
+          task: key === "submitreport" ? id : null,
+          reason: form.elements.reason?.value,
+          body: form.elements.body.value,
+        });
+        return show(
+          "Отправлено",
+          "<p>Ответ появится в профиле в разделе «Мои обращения».</p>" +
+            btn("close", "Понятно"),
+        );
+      }
+      if (key === "tickets")
+        return show(
+          "Мои обращения",
+          (state.tickets || [])
+            .map(
+              (t) =>
+                "<article><b>#" +
+                t.id +
+                " · " +
+                esc(t.title || "Поддержка") +
+                "</b><p>" +
+                esc(t.body) +
+                "</p><b>" +
+                esc(t.answer || "На рассмотрении") +
+                "</b></article>",
+            )
+            .join("") || "<p>Обращений пока нет.</p>",
+        );
+
       if (key === "close") return modal.close();
       if (key === "help")
         return show(

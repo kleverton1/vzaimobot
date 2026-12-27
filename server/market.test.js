@@ -13,6 +13,13 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   const request = fetch;
   const joined = new Set();
   t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.endsWith("getChatAdministrators"))
+      return {
+        json: async () => ({
+          ok: true,
+          result: [{ status: "creator", user: { id: 5 } }],
+        }),
+      };
     const { chat_id, user_id } = JSON.parse(opts.body);
     const result = url.endsWith("getMe")
       ? { id: 99 }
@@ -21,14 +28,17 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
             type: "channel",
             id: chat_id == "-1" ? -1 : -2,
             username: chat_id == "-1" ? "starter" : "second",
-            title: "Test",
+            title: chat_id === "@casinotest" ? "Казино 18+" : "Test",
           }
         : {
-            status: [1, 99].includes(user_id)
-              ? "administrator"
-              : joined.has(user_id)
-                ? "member"
-                : "left",
+            status:
+              user_id === 5
+                ? "creator"
+                : [1, 99].includes(user_id)
+                  ? "administrator"
+                  : joined.has(user_id)
+                    ? "member"
+                    : "left",
           };
     return { json: async () => ({ ok: true, result }) };
   });
@@ -53,13 +63,27 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     );
     return response.json();
   }
+  await (await import("./index.js")).loadOwner();
   const channel = { handle: "https://t.me/second" };
   assert.ok((await call(2, "channels", channel)).message);
   assert.equal((await call(1, "channels", channel)).channels.length, 1);
+  assert.ok(
+    (await call(1, "channels", { handle: "@casinotest" })).message.includes(
+      "запрещены",
+    ),
+  );
+  assert.ok((await call(2, "admin")).message);
+  assert.equal((await call(5, "admin")).queue[0].status, "pending");
   const campaign = { price: 3, qty: 3, channel: "-2", nonce: "test-0001" };
   assert.ok((await call(1, "publish", campaign)).message);
   assert.equal((await call(1, "check-subscription")).balance, 10);
+  assert.ok((await call(1, "publish", campaign)).message);
+  await call(5, "admin", { channel: "-2", status: "approved" });
   assert.equal((await call(1, "publish", campaign)).balance, 1);
+  await call(2, "ticket", { task: 1, body: "test" });
+  assert.equal((await call(5, "admin")).inbox[0].title, "Test");
+  await call(5, "admin", { id: 1, answer: "ok" });
+  assert.equal((await call(2, "state")).tickets[0].answer, "ok");
   assert.equal((await call(1, "publish", campaign)).tasks.length, 0);
   assert.ok((await call(2, "stop", { id: 1 })).message);
   assert.ok((await call(1, "start", { id: 1 })).message);
@@ -82,4 +106,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   );
   assert.equal(results.filter((x) => x.balance === 3).length, 1);
   assert.equal((await call(1, "state")).balance, 4);
+  await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0003" });
+  assert.equal((await call(1, "state")).balance, 1);
+  await call(5, "admin", { channel: "-2", status: "blocked" });
+  assert.equal((await call(1, "state")).balance, 4);
+  assert.ok((await call(1, "channels", channel)).message);
 });
