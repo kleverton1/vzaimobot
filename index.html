@@ -414,6 +414,81 @@
     #prevStep {
       width: 32%;
     }
+    .hero .walletActions {
+      display: flex;
+      gap: 6px;
+      position: relative;
+      flex-wrap: wrap;
+    }
+    .hero .walletActions button {
+      background: #402ba5;
+      color: white;
+      min-height: 42px;
+    }
+    .hero .walletActions button:first-child {
+      background: white;
+      color: #5133cd;
+    }
+    .hero .art {
+      height: 79%;
+      width: 45%;
+    }
+    .switcher {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      background: #e6e7f2;
+      border-radius: 16px;
+      margin-bottom: 12px;
+    }
+    .switcher button {
+      flex: 1;
+      font-size: 13px;
+      padding: 0 3px;
+      color: #535876;
+    }
+    .switcher [aria-pressed="true"] {
+      background: white;
+      color: #5532cf;
+      box-shadow: 0 2px 6px #22214a10;
+    }
+    .feed {
+      padding: 0 12px;
+    }
+    .item {
+      width: 100%;
+      text-align: left;
+      padding: 14px 0;
+      gap: 8px;
+      border-radius: 0;
+    }
+    .item + .item {
+      border-top: 1px solid #e8eaf3;
+    }
+    .item b,
+    .item small {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    .item small {
+      font-size: 12px;
+    }
+    .item .avatar {
+      background: #6749ef;
+      width: 38px;
+      height: 38px;
+      border-radius: 13px;
+    }
+    .item .avatar svg {
+      width: 21px;
+    }
+    .item .badge {
+      font-size: 13px;
+    }
+    .promoted {
+      color: #5d3adb;
+      font-weight: 700;
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
@@ -454,8 +529,11 @@
   </dialog>
   <template id="wallet">
     <div class="hero">
-      Ваш баланс<b id="balance"></b
-      ><button data-act="history">История баллов →</button>
+      Ваш баланс<b id="balance"></b>
+      <div class="walletActions">
+        <button data-act="buy">＋ Купить баллы</button
+        ><button data-act="history">История</button>
+      </div>
       <svg class="art" viewBox="0 0 190 170" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="gold" x2=".8" y2="1">
@@ -543,8 +621,8 @@
       ],
       [
         "Получите баллы",
-        "Нажмите «Отправить на проверку». Баллы остаются в резерве минимум 24 часа. Не отменяйте действие. Комментарии дополнительно проверяет модератор.",
-        "Баланс и кнопка «История баллов»",
+        "После подтверждения вы получите 30%. Через 24 часа откройте «Выполненные» и проверьте действие ещё раз для получения остальных 70%. Комментарии сначала проверяет модератор.",
+        "Баланс, покупка и история баллов",
       ],
       [
         "Подключите свой канал",
@@ -564,11 +642,12 @@
         return;
       }
       step = Math.max(0, n);
-      $("#skip").style.visibility = step === steps.length - 1 ? "hidden" : "visible";
+      $("#skip").style.visibility =
+        step === steps.length - 1 ? "hidden" : "visible";
       const [title, copy, alt] = steps[step];
       $("#stepTitle").textContent = title;
       $("#stepCopy").textContent = copy;
-      $("#shot").src = "/tour/" + (step + 1) + ".png";
+      $("#shot").src = "/tour/" + (step + 1) + ".png?v=2";
       $("#shot").alt = alt;
       $("#counter").textContent = step + 1 + " из " + steps.length;
       $("#steps").innerHTML = steps
@@ -611,6 +690,7 @@
           result.message || "Не удалось загрузить данные. Попробуйте ещё раз.",
         );
       state = result;
+      clockOffset = (state.serverTime || Date.now()) - Date.now();
       render();
       if (result.firstVisit) slide(0);
     }
@@ -671,25 +751,7 @@
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
-          reports() +
-          (tasks
-            .map((t) =>
-              card(
-                t.title,
-                "@" + t.handle,
-                btn(
-                  "task:" + t.id,
-                  t.started && t.id
-                    ? "Продолжить →"
-                    : names[t.kind || "sub"] + " →",
-                  "soft",
-                ) + btn("report:" + t.id, "Пожаловаться", "report"),
-                '<span class="badge">+' + t.price + icon("star") + "</span>",
-              ),
-            )
-            .join("") ||
-            "<article>Новых заданий пока нет. Загляните позже.</article>") +
-          btn("channels", "Продвигать свой канал");
+          listing(tasks);
       }
       if (page === "channels") {
         view.innerHTML =
@@ -760,6 +822,7 @@
                 (c.closed ? "Возвращено " : "В резерве ") +
                 left +
                 " Б</p>" +
+                boostControl(c, left) +
                 (active(c)
                   ? btn(
                       "stop:" + c.id,
@@ -873,38 +936,121 @@
     };
     const guide =
       "<article><b>Сначала добавьте бота</b><p>Бот проверяет действия через Telegram. Так вы не платите за пустые отчёты, а участник видит статус проверки.</p><p>1. Канал → Изменить → Администраторы → Добавить.</p><p>2. Выберите <b>@vzaimobot_dev_bot</b>. Отключите публикацию, удаление и управление участниками. Сохраните.</p><details><summary>Для комментариев и реакций</summary><p>Подключите группу в настройках канала → Обсуждение. В группе тоже назначьте бота администратором. Он будет видеть сообщения группы. Добавьте канал в мини-приложение, затем опубликуйте новый пост.</p></details></article>";
+    let completed = false,
+      clockOffset = 0;
+    const now = () => Date.now() + clockOffset;
+    const amount = (n) =>
+      Number(n).toLocaleString("ru", { maximumFractionDigits: 1 }) + " Б";
+    const when = (ms) =>
+      new Date(ms).toLocaleString("ru", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    const readyForCheck = (r) =>
+      r.status === "pending" &&
+      r.due <= now() &&
+      (r.kind !== "comment" || r.tenths > 0);
+    function listing(tasks) {
+      const rows = state.reports || [];
+      const ready = rows.filter(readyForCheck).length;
+      const tabs =
+        '<div class="switcher"><button aria-pressed="' +
+        !completed +
+        '" data-act="available">Доступные · ' +
+        tasks.length +
+        '</button><button aria-pressed="' +
+        completed +
+        '" data-act="completed">Выполненные' +
+        (ready ? " · " + ready : "") +
+        "</button></div>";
+      if (completed)
+        return (
+          tabs +
+          (reports() ||
+            "<article>Здесь появятся выполненные задания и время повторной проверки.</article>")
+        );
+      return (
+        tabs +
+        (tasks.length
+          ? '<article class="feed">' +
+            tasks
+              .map(
+                (t) =>
+                  '<button class="item" data-act="task:' +
+                  t.id +
+                  '"><span class="avatar">' +
+                  icon("channels") +
+                  '</span><span class="grow">' +
+                  (t.boosted
+                    ? '<small class="promoted">↑ Продвигается</small>'
+                    : "") +
+                  "<b>" +
+                  esc(t.title) +
+                  "</b><small>" +
+                  names[t.kind || "sub"] +
+                  (t.started && t.id ? " · Продолжить" : "") +
+                  '</small></span><span class="badge">+' +
+                  amount(t.price) +
+                  '</span><span aria-hidden="true">›</span></button>',
+              )
+              .join("") +
+            "</article>"
+          : "<article>Новых заданий пока нет. Загляните позже.</article>") +
+        btn("channels", "Продвигать свой канал")
+      );
+    }
     function reports() {
-      return (state.reports || [])
+      return [...(state.reports || [])]
+        .sort(
+          (a, b) =>
+            Number(readyForCheck(b)) - Number(readyForCheck(a)) ||
+            Number(b.status === "pending") - Number(a.status === "pending"),
+        )
         .map((r) => {
-          const pending = r.status === "pending",
-            due = Date.now() >= r.due;
+          const advance = (r.tenths || 0) / 10;
+          const rest = amount(r.price - advance);
+          const status =
+            r.status === "paid"
+              ? "Получено " + amount(r.price)
+              : r.status === "rejected"
+                ? esc(r.reason) +
+                  (advance ? " · Аванс " + amount(advance) + " отменён" : "")
+                : r.kind === "comment" && !advance
+                  ? "Ожидает проверки модератором"
+                  : (advance
+                      ? "Получено " + amount(advance) + " · Осталось " + rest
+                      : "Ожидает выплаты") +
+                    (readyForCheck(r) ? "" : "<br>Проверить с " + when(r.due));
           return (
             "<article><b>" +
             esc(r.title) +
-            " · " +
-            r.price +
-            " Б</b><p>" +
+            "</b><p>" +
             names[r.kind] +
             " · №" +
             r.id +
-            "</p><p>" +
-            (pending
-              ? due
-                ? r.kind === "comment"
-                  ? "Ожидает проверки модератором"
-                  : "Готово к повторной проверке"
-                : "На проверке до " + new Date(r.due).toLocaleString("ru")
-              : esc(r.reason)) +
-            "</p>" +
-            (pending
-              ? due && r.kind !== "comment"
-                ? btn("collect:" + r.id, "Проверить и получить баллы")
-                : ""
-              : btn("appeal:" + r.id, "Обжаловать", "soft")) +
+            "</p><div>" +
+            status +
+            "</div>" +
+            (readyForCheck(r)
+              ? btn("collect:" + r.id, "Проверить и получить " + rest)
+              : r.status === "rejected"
+                ? btn("appeal:" + r.id, "Обжаловать", "soft")
+                : "") +
             "</article>"
           );
         })
         .join("");
+    }
+    function boostControl(c, left) {
+      if (!active(c)) return "";
+      if (c.boostedUntil > now())
+        return (
+          '<p class="promoted">↑ Поднято до ' + when(c.boostedUntil) + "</p>"
+        );
+      if (!left || c.review !== "approved") return "";
+      return btn("boost:" + c.id, "↑ Поднять на 24 часа · 1 Б");
     }
     function proofPanel() {
       const rows = state.proofs || [];
@@ -923,10 +1069,11 @@
               esc(r.body || "") +
               "</p><p>Откройте оригинал. Проверьте, что комментарий остался под постом, относится к теме и не является спамом.</p>" +
               btn("original:" + r.id, "Открыть комментарий", "soft") +
-              (Date.now() >= r.due
+              (r.tenths === 0 || now() >= r.due
                 ? btn(
                     "acceptproof:" + r.id,
-                    "Подтвердить и начислить " + r.price + " Б",
+                    "Подтвердить и начислить " +
+                      amount(r.tenths === 0 ? r.price * 0.3 : r.price),
                   )
                 : "<p>Проверить после " +
                   new Date(r.due).toLocaleString("ru") +
@@ -955,11 +1102,11 @@
               : id
                 ? "Нужна новая подписка после нажатия «Начать задание»."
                 : "Подпишитесь на стартовый канал.") +
-          "</p><p>Вернитесь и отправьте на проверку. Сохраняйте действие минимум 24 часа. " +
-          (t.kind === "comment"
-            ? "Затем модератор проверит оригинал."
-            : "После повторной проверки баллы поступят автоматически.") +
-          " До отправки место не бронируется.</p>" +
+          "</p><p>После подтверждения — " +
+          amount(t.price * 0.3) +
+          ". Через 24 часа откройте «Выполненные» и проверьте действие ещё раз, чтобы получить " +
+          amount(t.price * 0.7) +
+          ".</p><p>Сохраните действие до повторной проверки. Если отменить его раньше, аванс спишется, а баланс может стать отрицательным. До отправки место не бронируется.</p>" +
           (t.started
             ? btn(
                 "open:" + id,
@@ -972,6 +1119,46 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "available" || key === "completed") {
+        completed = key === "completed";
+        modal.close();
+        page = "tasks";
+        render();
+        return api("state");
+      }
+      if (key === "buy")
+        return show(
+          "Купить баллы",
+          "<p>Оплата пока не подключена. Сейчас баллы можно заработать за задания.</p>" +
+            btn("available", "К заданиям"),
+        );
+      if (key === "boost") {
+        const c = state.campaigns.find((x) => x.id === id);
+        show(
+          "Поднять задание",
+          "<p>" +
+            esc(c.title) +
+            "</p><p>Задание появится выше обычных на 24 часа или до завершения. Среди поднятых выше то, которое оплатили последним.</p><p>Цена — 1 Б из доступного баланса. Подъём не гарантирует выполнения. При остановке стоимость не возвращается.</p>" +
+            (state.balance >= 1
+              ? btn("raise:" + id, "Поднять за 1 Б")
+              : btn("available", "Заработать баллы")) +
+            btn("close", "Отмена", "soft"),
+        );
+        if (state.balance >= 1) $("#body").dataset.nonce = crypto.randomUUID();
+        return;
+      }
+      if (key === "raise") {
+        await api("boost", { id, nonce: $("#body").dataset.nonce });
+        return show(
+          "Задание поднято",
+          "<p>Приоритет до " +
+            when(state.campaigns.find((c) => c.id === id).boostedUntil) +
+            ". На балансе " +
+            amount(state.balance) +
+            ".</p>" +
+            btn("close", "Готово"),
+        );
+      }
       if (key === "original") {
         const r = state.proofs.find((x) => x.id === id);
         return tg.openTelegramLink(
@@ -1009,7 +1196,9 @@
       }
       if (key === "collect") {
         await api("collect", { id });
-        const report = state.reports.find((x) => x.id === id);
+        const report = state.reports.find(
+          (x) => x.id === id && x.status !== "paid",
+        );
         return show(
           report ? "Проверка не пройдена" : "Баллы начислены",
           "<p>" +
@@ -1109,7 +1298,7 @@
       if (key === "help")
         return show(
           "Как это работает",
-          "<p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Проверка занимает минимум 24 часа.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
+          "<p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 24 часа. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
         );
       if (Object.hasOwn(sections, key)) {
         page = key;
@@ -1128,6 +1317,23 @@
           "<b>Доступно " +
             state.balance +
             " Б</b>" +
+            (state.reports || [])
+              .filter((r) => r.status === "pending" && r.tenths)
+              .map(
+                (r) =>
+                  "<p>Аванс · " +
+                  esc(r.title) +
+                  " · +" +
+                  amount(r.tenths / 10) +
+                  "</p>",
+              )
+              .join("") +
+            (state.boosts || [])
+              .map(
+                (b) =>
+                  "<p>Подъём №" + b.campaign + " · −" + amount(b.cost) + "</p>",
+              )
+              .join("") +
             state.history
               .map(
                 (h) =>
@@ -1148,7 +1354,7 @@
                   "<p>" +
                   esc(c.title) +
                   " · −" +
-                  c.price * (c.closed ? c.paid : c.qty) +
+                  c.price * (c.closed ? c.paid + (c.waiting || 0) : c.qty) +
                   " Б " +
                   (active(c) ? "(с резервом)" : "") +
                   "</p>",
@@ -1170,10 +1376,23 @@
       }
       if (key === "claim") {
         await api("check-subscription", { id });
+        const r = state.reports.find((x) => x.campaign === id);
         return show(
-          "Заявка на проверке",
-          "<p>Баллы пока в резерве. Статус и срок проверки видны в заданиях.</p>" +
-            btn("tasks", "К заданиям"),
+          r.tenths
+            ? "Начислено " + amount(r.tenths / 10)
+            : "Комментарий на проверке",
+          "<p>" +
+            (r.tenths
+              ? "Получите ещё " +
+                amount(r.price - r.tenths / 10) +
+                " после " +
+                when(r.due) +
+                ". До проверки не отменяйте действие."
+              : "После одобрения модератором начислим " +
+                amount(r.price * 0.3) +
+                ". Остаток доступен после одобрения и не раньше чем через 24 часа с подачи.") +
+            "</p>" +
+            btn("completed", "К выполненным"),
         );
       }
       if (key === "picker")
@@ -1213,7 +1432,7 @@
       }
       if (key === "create") {
         const c = state.channels.find((c) => c.id === value);
-        if (!state.balance)
+        if (state.balance < 1)
           return show(
             "Нужны баллы",
             "<p>Выполните задание, чтобы оплатить продвижение.</p>" +
@@ -1227,8 +1446,8 @@
             state.balance +
             ' Б</p><form data-form="publish:' +
             value +
-            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div><p>Награда удерживается минимум 24 часа.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
-            Math.min(2, state.balance) +
+            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div><p>30% после подтверждения, 70% после повторной проверки через 24 часа.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
+            Math.min(2, Math.floor(state.balance)) +
             '" min="1" max="10000" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
         );
         const f = $("form");
@@ -1240,12 +1459,11 @@
           const cost = f.elements.qty.value * f.elements.price.value;
           f.querySelector("output").textContent =
             cost > state.balance
-              ? "Не хватает " + (cost - state.balance) + " Б"
+              ? "Не хватает " + amount(cost - state.balance)
               : "В резерв · " +
                 cost +
                 " Б. Останется " +
-                (state.balance - cost) +
-                " Б";
+                amount(state.balance - cost);
           f.querySelector("button").disabled =
             cost > state.balance || !f.checkValidity();
         };
@@ -1307,6 +1525,23 @@
         $("#mode").textContent = "";
       }
     }
+    setInterval(() => {
+      if (
+        page === "tasks" &&
+        completed &&
+        state &&
+        !modal.open &&
+        !tour.open &&
+        $(".switcher") &&
+        !busy &&
+        state.reports.some(
+          (r) =>
+            readyForCheck(r) &&
+            !document.querySelector('[data-act="collect:' + r.id + '"]'),
+        )
+      )
+        render();
+    }, 3000);
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act]");
       if (b) run(b.dataset.act);

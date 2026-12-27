@@ -132,7 +132,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   await join(2);
   await Promise.all([1, 2].map(() => call(2, "check-subscription", { id: 1 })));
   const claim = (await call(2, "state")).reports[0];
-  assert.equal((await call(2, "state")).balance, 0);
+  assert.equal((await call(2, "state")).balance, 0.9);
+  assert.ok((await call(3, "collect", { id: claim.id })).message);
+  assert.ok((await call(2, "collect", { id: claim.id })).message);
   offset += day;
   assert.equal((await call(2, "collect", { id: claim.id })).balance, 3);
   assert.equal((await call(1, "stop", { id: 1 })).balance, 7);
@@ -151,6 +153,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal(results.filter((x) => x.reports?.length === 1).length, 1);
   assert.equal((await call(1, "state")).balance, 4);
   const winner = results.find((x) => x.reports?.length === 1);
+  assert.equal(winner.balance, 0.9);
   await event({
     chat_member: {
       chat: { id: -2 },
@@ -163,6 +166,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     (await call(winner.user, "state")).reports[0].status,
     "rejected",
   );
+  assert.equal((await call(winner.user, "state")).balance, 0);
   await call(1, "stop", { id: 2 });
   assert.equal((await call(1, "state")).balance, 7);
   const post = "https://t.me/second/12";
@@ -196,9 +200,10 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   await event({ message_reaction: { ...react, user: undefined } });
   assert.ok((await call(6, "check-subscription", { id: 3 })).message);
   await event({ message_reaction: react });
-  assert.equal((await call(6, "check-subscription", { id: 3 })).balance, 0);
+  assert.equal((await call(6, "check-subscription", { id: 3 })).balance, 0.9);
   await event({ message_reaction: { ...react, new_reaction: [] } });
   assert.equal((await call(6, "state")).reports[0].status, "rejected");
+  assert.equal((await call(6, "state")).balance, 0);
   await call(1, "stop", { id: 3 });
   assert.equal((await publish("comment")).balance, 4);
   await call(7, "start", { id: 4 });
@@ -223,14 +228,53 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   });
   const pending = await call(7, "check-subscription", { id: 4 });
   const proof = pending.reports[0].id;
-  assert.ok((await call(5, "admin", { proof })).message);
-  offset += day;
   assert.ok((await call(7, "collect", { id: proof })).message);
+  assert.equal(pending.balance, 0);
   assert.ok((await call(5, "admin", { proof })).ok);
+  assert.equal((await call(7, "state")).balance, 0.9);
+  assert.ok((await call(5, "admin", { proof })).message);
+  assert.ok((await call(7, "collect", { id: proof })).message);
+  offset += day;
+  const pays = await Promise.all([
+    call(7, "collect", { id: proof }),
+    call(7, "collect", { id: proof }),
+  ]);
+  assert.equal(pays.filter((p) => p.ok).length, 1);
   assert.equal((await call(7, "state")).balance, 3);
   await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0003" });
   assert.equal((await call(1, "state")).balance, 1);
+  const boost = { id: 5, nonce: "rise-0001" };
+  assert.ok((await call(2, "boost", boost)).message);
+  const raised = await Promise.all([
+    call(1, "boost", boost),
+    call(1, "boost", boost),
+  ]);
+  assert.ok(raised.every((x) => x.balance === 0));
+  assert.ok((await call(1, "boost", { ...boost, nonce: "rise-0002" })).message);
+  assert.equal((await call(9, "state")).tasks[0].id, 5);
+  offset += day;
+  assert.equal((await call(9, "state")).tasks[0].id, 0);
+  assert.ok((await call(1, "boost", { ...boost, nonce: "rise-0003" })).message);
   await call(5, "admin", { channel: "-2", status: "blocked" });
-  assert.equal((await call(1, "state")).balance, 4);
+  assert.equal((await call(1, "state")).balance, 3);
   assert.ok((await call(1, "channels", channel)).message);
+  await call(5, "admin", { channel: "-2", status: "approved" });
+  const onePoint = await call(1, "publish", {
+    ...campaign,
+    price: 1,
+    qty: 1,
+    nonce: "point-001",
+  });
+  const id = onePoint.campaigns[0].id;
+  await call(15, "start", { id });
+  await join(15);
+  const partial = await call(15, "check-subscription", { id });
+  assert.equal(partial.balance, 0.3);
+  assert.equal((await call(1, "stop", { id })).balance, 2);
+  offset += day;
+  assert.equal(
+    (await call(15, "collect", { id: partial.reports[0].id })).balance,
+    1,
+  );
+  assert.equal((await call(1, "state")).balance, 2);
 });

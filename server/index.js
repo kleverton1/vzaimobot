@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS onboarding(user INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, owner INTEGER, title TEXT, handle TEXT);
 CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, owner INTEGER, channel TEXT, price INTEGER, qty INTEGER, paid INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, nonce TEXT, UNIQUE(owner,nonce));
 CREATE UNIQUE INDEX IF NOT EXISTS active_channel ON campaigns(channel) WHERE closed=0 AND paid<qty;
+CREATE TABLE IF NOT EXISTS boosts(id INTEGER PRIMARY KEY,campaign INTEGER,owner INTEGER,cost INTEGER,expires INTEGER,nonce TEXT,UNIQUE(owner,nonce));
+CREATE INDEX IF NOT EXISTS boosts_campaign ON boosts(campaign,expires);
 CREATE TABLE IF NOT EXISTS starts(user INTEGER, campaign INTEGER, PRIMARY KEY(user,campaign));
 CREATE INDEX IF NOT EXISTS campaign_owner ON campaigns(owner);
 `);
@@ -83,15 +85,26 @@ function transaction(fn) {
     throw e;
   }
 }
+// A pending advance is replaced by the full award on settlement, never added twice.
+// Revocation removes the advance while retaining the user's spending history.
 function balance(user) {
-  return (
-    one("SELECT coalesce(sum(points),0) AS n FROM awards WHERE user=?", user)
-      .n -
-    one(
-      "SELECT coalesce(sum(price * CASE WHEN closed THEN paid+(SELECT count(*) FROM holds WHERE campaign=campaigns.id AND status='pending') ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
-      user,
-    ).n
-  );
+  const credits = one(
+    "SELECT coalesce(sum(points),0) n FROM awards WHERE user=?",
+    user,
+  ).n;
+  const advances = one(
+    "SELECT coalesce(sum(s.tenths),0) n FROM holds h JOIN splits s ON s.hold=h.id WHERE h.user=? AND h.status='pending'",
+    user,
+  ).n;
+  const reserved = one(
+    "SELECT coalesce(sum(price * CASE WHEN closed THEN paid+(SELECT count(*) FROM holds WHERE campaign=campaigns.id AND status='pending') ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
+    user,
+  ).n;
+  const fees = one(
+    "SELECT coalesce(sum(cost),0) n FROM boosts WHERE owner=?",
+    user,
+  ).n;
+  return ((credits - reserved - fees) * 10 + advances) / 10;
 }
 const member = (id, user) =>
   telegram("getChatMember", { chat_id: id, user_id: user });
@@ -319,17 +332,18 @@ function snapshot(user) {
     user,
   );
   const campaigns = all(
-    "SELECT c.*, h.title, s.kind,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel WHERE c.owner=? ORDER BY c.id DESC",
+    "SELECT c.*, h.title, s.kind,r.status AS review,(SELECT max(expires) FROM boosts WHERE campaign=c.id) boostedUntil,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel JOIN reviews r ON r.channel=h.id WHERE c.owner=? ORDER BY c.id DESC",
     user,
   );
   const tasks = all(
-    `SELECT c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
+    `SELECT (SELECT max(id) FROM boosts WHERE campaign=c.id AND expires>?) AS boosted,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
  EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
  FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
  AND c.qty>c.paid+(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending')
  AND NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
  AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)
- ORDER BY c.price DESC,c.id DESC`,
+ ORDER BY boosted DESC,c.price DESC,c.id DESC`,
+    Date.now(),
     user,
     user,
     user,
@@ -343,7 +357,7 @@ function snapshot(user) {
     seed.username &&
     !one("SELECT id FROM holds WHERE user=? AND target=?", user, channel)
   )
-    tasks.unshift({
+    tasks.splice(tasks.filter((t) => t.boosted).length, 0, {
       id: 0,
       title: seed.title,
       handle: seed.username,
@@ -357,8 +371,12 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    boosts: all(
+      "SELECT campaign,cost,expires FROM boosts WHERE owner=? ORDER BY id DESC",
+      user,
+    ),
     reports: all(
-      "SELECT id,title,kind,status,price,due,reason FROM holds WHERE user=? AND status!='paid' ORDER BY id DESC",
+      "SELECT h.id,h.campaign,h.title,h.kind,h.status,h.price,h.due,h.reason,p.tenths FROM holds h LEFT JOIN splits p ON p.hold=h.id WHERE h.user=? ORDER BY h.id DESC",
       user,
     ),
     moderator: user === panelOwner,
@@ -618,6 +636,52 @@ async function action(path, user, data) {
       run("INSERT INTO specs VALUES(last_insert_rowid(),?,?,?,?,?)", ...spec);
     });
   }
+  if (path === "/boost") {
+    requireThat(
+      Number.isSafeInteger(id) &&
+        typeof data.nonce === "string" &&
+        /^[a-z0-9-]{8,64}$/i.test(data.nonce),
+      "Некорректный запрос.",
+    );
+    const campaign = one(
+      "SELECT channel FROM campaigns WHERE id=? AND owner=?",
+      id,
+      user,
+    );
+    requireThat(campaign, "Выберите своё задание.");
+    const chat = await verify(campaign.channel, user);
+    enforce(chat);
+    transaction(() => {
+      if (
+        one("SELECT id FROM boosts WHERE owner=? AND nonce=?", user, data.nonce)
+      )
+        return;
+      requireThat(
+        one(
+          "SELECT id FROM campaigns WHERE id=? AND closed=0 AND qty>paid+(SELECT count(*) FROM holds WHERE campaign=? AND status='pending')",
+          id,
+          id,
+        ),
+        "Задание завершено или все места заняты.",
+      );
+      requireThat(
+        !one(
+          "SELECT id FROM boosts WHERE campaign=? AND expires>?",
+          id,
+          Date.now(),
+        ),
+        "Задание уже поднято.",
+      );
+      requireThat(balance(user) >= 1, "Для подъёма нужен 1 Б.");
+      run(
+        "INSERT INTO boosts(campaign,owner,cost,expires,nonce) VALUES(?,?,1,?,?)",
+        id,
+        user,
+        Date.now() + 86400000,
+        data.nonce,
+      );
+    });
+  }
   if (path === "/stop") {
     requireThat(
       run(
@@ -645,7 +709,12 @@ async function action(path, user, data) {
     subscribed = true;
   }
   if (path === "/collect") await checks.settle(id, user, false);
-  const result = { ...snapshot(user), ...panel, subscribed };
+  const result = {
+    ...snapshot(user),
+    ...panel,
+    subscribed,
+    serverTime: Date.now(),
+  };
   if (path === "/state")
     result.firstVisit = !!run(
       "INSERT OR IGNORE INTO onboarding(user) VALUES(?)",
@@ -701,6 +770,7 @@ export const server = createServer(async (req, res) => {
         "/channels",
         "/publish",
         "/start",
+        "/boost",
         "/stop",
         "/check-subscription",
       ].includes(path)

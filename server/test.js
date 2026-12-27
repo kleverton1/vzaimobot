@@ -51,7 +51,7 @@ test("Telegram signature, subscription and award uniqueness", async (t) => {
   assert.ok((await check()).message);
   status = "member";
   const first = await check();
-  assert.equal(first.balance, 0);
+  assert.equal(first.balance, 3);
   const id = first.reports[0].id;
   assert.ok((await check()).message);
   assert.ok((await check(undefined, "collect", id)).message);

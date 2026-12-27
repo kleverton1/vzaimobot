@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS holds(id INTEGER PRIMARY KEY,user INTEGER,campaign IN
 CREATE TABLE IF NOT EXISTS exits(user INTEGER,channel TEXT,PRIMARY KEY(user,channel));
 CREATE INDEX IF NOT EXISTS attempts_body ON attempts(body);
 CREATE INDEX IF NOT EXISTS holds_due ON holds(status,due);
+-- Only new claims have a row. Legacy claims keep their original release rules.
+CREATE TABLE IF NOT EXISTS splits(hold INTEGER PRIMARY KEY, tenths INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS holds_by_campaign ON holds(campaign,status);
 CREATE INDEX IF NOT EXISTS attempt_tasks ON attempts(campaign,user);
 INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM campaigns;
@@ -318,14 +320,20 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
         ).changes,
         "Повторная заявка.",
       );
+      run(
+        "INSERT INTO splits(hold,tenths) VALUES(last_insert_rowid(),?)",
+        s.kind === "comment" ? 0 : c.price * 3,
+      );
     });
   }
-  const reports = `SELECT h.*,a.body,a.message,s.room,s.root FROM holds h LEFT JOIN attempts a ON a.campaign=h.campaign AND a.user=h.user LEFT JOIN specs s ON s.campaign=h.campaign`;
+  const reports = `SELECT h.*,p.tenths,a.body,a.message,s.room,s.root FROM holds h LEFT JOIN splits p ON p.hold=h.id LEFT JOIN attempts a ON a.campaign=h.campaign AND a.user=h.user LEFT JOIN specs s ON s.campaign=h.campaign`;
   async function settle(id, user, moderator, reason) {
     const h = one(reports + " WHERE h.id=? AND h.status='pending'", id);
     check(h, "Заявка уже обработана.");
     check(
-      h.kind === "comment" ? moderator && user !== h.user : user === h.user,
+      moderator
+        ? h.kind === "comment" && user !== h.user && !h.tenths
+        : user === h.user && (h.kind !== "comment" || h.tenths > 0),
       "Недоступно.",
     );
     if (reason) {
@@ -333,7 +341,9 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
       reject(id, reason.slice(0, 400));
       return;
     }
-    check(Date.now() >= h.due, "Проверка занимает 24 часа.");
+    const approve = moderator && h.tenths === 0;
+    if (!approve)
+      check(Date.now() >= h.due, "Повторная проверка доступна через 24 часа.");
     await botAdmin(h.channel);
     if (h.room) {
       await botAdmin(h.room);
@@ -360,6 +370,18 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
           )?.valid,
           "Нет подтверждения.",
         );
+        if (approve) {
+          check(
+            run(
+              "UPDATE splits SET tenths=? WHERE hold=? AND tenths=0 AND EXISTS(SELECT 1 FROM holds WHERE id=? AND status='pending')",
+              h.price * 3,
+              id,
+              id,
+            ).changes,
+            "Заявка уже обработана.",
+          );
+          return;
+        }
         check(
           run(
             "UPDATE campaigns SET paid=paid+1 WHERE id=? AND paid<qty",
@@ -385,7 +407,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     running = true;
     try {
       for (const row of all(
-        "SELECT id,user FROM holds WHERE status='pending' AND kind!='comment' AND due<=? ORDER BY due LIMIT 5",
+        "SELECT id,user FROM holds WHERE status='pending' AND kind!='comment' AND NOT EXISTS(SELECT 1 FROM splits WHERE hold=holds.id) AND due<=? ORDER BY due LIMIT 5",
         Date.now(),
       )) {
         try {
@@ -407,7 +429,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     queue: () =>
       all(
         reports +
-          " WHERE h.status='pending' AND h.kind='comment' ORDER BY h.due",
+          " WHERE h.status='pending' AND h.kind='comment' AND coalesce(p.tenths,0)=0 ORDER BY h.due",
       ),
   };
 }
