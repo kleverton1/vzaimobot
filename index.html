@@ -3,7 +3,11 @@
   <meta charset="utf-8" />
   <script>
     if (location.hostname === "kleverton1.github.io") {
-      location.replace("https://vzaimobot-production.up.railway.app/" + location.search + location.hash);
+      location.replace(
+        "https://vzaimobot-production.up.railway.app/" +
+          location.search +
+          location.hash,
+      );
     }
   </script>
   <meta
@@ -472,7 +476,11 @@
                 state.reward,
                 "channels",
                 "#229ed9",
-                "Подпишитесь и вернитесь сюда для проверки.",
+                !state.link
+                  ? "Канал закрытый. Если вы уже подписаны, нажмите «Проверить подписку»."
+                  : state.approval
+                    ? "Отправьте заявку и дождитесь одобрения администратора. Затем проверьте подписку."
+                    : "Подпишитесь и вернитесь сюда для проверки.",
               ],
             ];
         $("#mode").textContent = state.demo ? "Демо" : "";
@@ -541,7 +549,9 @@
               "task" + i,
               done(i)
                 ? "✓ Баллы начислены"
-                : actions[type].replace(" на канал", "") + "  →",
+                : !state.demo && !state.link
+                  ? "Проверить подписку →"
+                  : actions[type].replace(" на канал", "") + "  →",
               done(i) ? "soft success" : "soft",
             ) +
             "</article>";
@@ -676,8 +686,14 @@
               ? "<p>✓ Награда уже начислена</p>"
               : state.demo
                 ? btn("claim" + i, "Выполнить в деморежиме")
-                : btn("open", "Открыть канал →") +
-                  btn("claim0", "Проверить подписку", "soft")),
+                : (state.link
+                    ? btn(
+                        "open",
+                        state.approval
+                          ? "Перейти к заявке →"
+                          : "Открыть канал →",
+                      )
+                    : "") + btn("claim0", "Проверить подписку", "soft")),
         );
       }
       if (a === "open") return tg.openTelegramLink(state.link);

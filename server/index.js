@@ -30,7 +30,10 @@ async function telegram(method, params) {
     },
   );
   const data = await res.json();
-  if (!data.ok) throw Object.assign(Error("Telegram unavailable"), {code:data.error_code});
+  if (!data.ok)
+    throw Object.assign(Error("Telegram unavailable"), {
+      code: data.error_code,
+    });
   return data.result;
 }
 function identify(raw) {
@@ -52,6 +55,38 @@ function identify(raw) {
   return JSON.parse(p.get("user")).id;
 }
 let channel;
+const inviteMode = process.env.INVITE_MODE;
+db.exec(
+  "CREATE TABLE IF NOT EXISTS invites(channel TEXT, mode TEXT, link TEXT, PRIMARY KEY(channel, mode))",
+);
+let creating;
+async function invite(chat) {
+  if (chat.username) return "https://t.me/" + chat.username;
+  if (CHANNEL_URL) return CHANNEL_URL;
+  if (!["request", "direct"].includes(inviteMode)) return null;
+  const id = String(chat.id);
+  const existing = db
+    .prepare("SELECT link FROM invites WHERE channel=? AND mode=?")
+    .get(id, inviteMode);
+  if (existing) return existing.link;
+  creating ??= telegram("createChatInviteLink", {
+    name: "ВзаимоБот",
+    creates_join_request: inviteMode === "request",
+  })
+    .then((result) => {
+      db.prepare("INSERT OR REPLACE INTO invites VALUES(?,?,?)").run(
+        id,
+        inviteMode,
+        result.invite_link,
+      );
+      console.log("Telegram invite ready:", inviteMode);
+      return result.invite_link;
+    })
+    .finally(() => {
+      creating = undefined;
+    });
+  return creating;
+}
 export const server = createServer(async (req, res) => {
   const path = req.url.split("?")[0];
   res.setHeader("Cache-Control", "no-store");
@@ -80,10 +115,8 @@ export const server = createServer(async (req, res) => {
     const user = identify(JSON.parse(body).initData);
     if (!Number.isSafeInteger(user)) return send({ error: "auth" }, 401);
     channel ??= await telegram("getChat");
-    const link = channel.username
-      ? "https://t.me/" + channel.username
-      : CHANNEL_URL;
-    if (!/^https:\/\/t\.me\/[+\w-]+$/.test(link))
+    const link = await invite(channel).catch(() => null);
+    if (link && !/^https:\/\/t\.me\/[+\w-]+$/.test(link))
       return send({ error: "link" }, 503);
     const id = String(channel.id);
     let subscribed;
@@ -108,6 +141,7 @@ export const server = createServer(async (req, res) => {
       user,
       name: channel.title,
       link,
+      approval: !channel.username && !CHANNEL_URL && inviteMode === "request",
       reward,
       done: rows.some((r) => r.channel === id),
       balance: rows.reduce((s, r) => s + r.points, 0),
@@ -121,18 +155,28 @@ server.listen(PORT);
 
 // Log only operational status, never tokens, private URLs or user data.
 async function verifyConnection() {
-  let step = 'bot';
+  let step = "bot";
   try {
-    const bot = await telegram('getMe');
-    console.log('Telegram bot match:', bot.username === 'vzaimobot_dev_bot');
-    step = 'channel';
-    const chat = await telegram('getChat');
-    console.log('Telegram channel:', chat.type, chat.username ? 'public' : 'private');
-    step = 'permissions';
-    const member = await telegram('getChatMember', { user_id: bot.id });
-    console.log('Telegram permissions:', member.status);
+    const bot = await telegram("getMe");
+    console.log("Telegram bot match:", bot.username === "vzaimobot_dev_bot");
+    step = "channel";
+    const chat = await telegram("getChat");
+    console.log(
+      "Telegram channel:",
+      chat.type,
+      chat.username ? "public" : "private",
+    );
+    step = "permissions";
+    const member = await telegram("getChatMember", { user_id: bot.id });
+    console.log("Telegram permissions:", member.status);
+    step = "invite";
+    console.log(
+      "Telegram invite permission:",
+      Boolean(member.can_invite_users),
+    );
+    if (member.can_invite_users) await invite(chat);
   } catch (error) {
-    console.warn('Telegram check failed:', step, error.code || 'network');
+    console.warn("Telegram check failed:", step, error.code || "network");
   }
 }
-if (!demo && PORT !== '0') void verifyConnection();
+if (!demo && PORT !== "0") void verifyConnection();
