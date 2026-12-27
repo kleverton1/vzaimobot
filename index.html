@@ -392,118 +392,51 @@
       ads: "Реклама",
       profile: "Профиль",
     };
-    const types = ["Все", "Подписки", "Реакции", "Комментарии"];
-    const actions = [
-      "",
-      "Подписаться на канал",
-      "Поставить реакцию",
-      "Написать комментарий",
-    ];
-    const examples = [
-      [
-        "Крипто Инсайд",
-        1,
-        10,
-        "coin",
-        "#ff9921",
-        "Оставайтесь подписчиком 7 дней.",
-      ],
-      [
-        "Фильмы | Кино",
-        2,
-        5,
-        "film",
-        "#7651ec",
-        "Поставьте реакцию под последним постом.",
-      ],
-      [
-        "Психология",
-        3,
-        15,
-        "heart",
-        "#f05a83",
-        "Оставьте комментарий по теме публикации.",
-      ],
-      [
-        "Маркетинг | Growth",
-        1,
-        10,
-        "ads",
-        "#138fc7",
-        "Оставайтесь подписчиком 3 дня.",
-      ],
-    ];
-    let page = "tasks",
-      filter = 0,
-      tg,
+    let tg,
       state,
-      list,
-      local,
-      key;
+      page = "tasks",
+      busy = false;
     $("#logo").innerHTML = icon("logo");
     $("#help").innerHTML = icon("help");
-    async function api(path) {
-      const r = await fetch("/" + path, {
+    async function api(path, body = {}) {
+      const res = await fetch("/" + path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: tg?.initData }),
-        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({ ...body, initData: tg?.initData }),
+        signal: AbortSignal.timeout(25000),
       });
-      const data = await r.json();
-      if (r.status === 401)
-        throw Error("Откройте приложение заново через Telegram.");
-      if (!r.ok || (!data.demo && !data.ok))
-        throw Error("Проверьте настройки канала и права бота.");
-      return data;
-    }
-    async function init() {
-      tg = window.Telegram?.WebApp;
-      tg?.ready();
-      tg?.expand();
-      try {
-        state =
-          location.protocol === "file:" ? { demo: true } : await api("state");
-        key = "vzaimo2-" + (state.user || "demo");
-        local = JSON.parse(
-          localStorage.getItem(key) || '{"done":[],"channels":[],"drafts":[]}',
+      const result = await res.json();
+      if (res.status === 401)
+        throw Error("Откройте приложение через Telegram.");
+      if (!result.ok)
+        throw Error(
+          result.message || "Не удалось загрузить данные. Попробуйте ещё раз.",
         );
-        list = state.demo
-          ? examples
-          : [
-              [
-                state.name,
-                1,
-                state.reward,
-                "channels",
-                "#229ed9",
-                !state.link
-                  ? "Канал закрытый. Если вы уже подписаны, нажмите «Проверить подписку»."
-                  : state.approval
-                    ? "Отправьте заявку и дождитесь одобрения администратора. Затем проверьте подписку."
-                    : "Подпишитесь и вернитесь сюда для проверки.",
-              ],
-            ];
-        $("#mode").textContent = state.demo ? "Демо" : "";
-        render();
-      } catch (e) {
-        view.innerHTML =
-          "<article>" +
-          esc(
-            e.constructor === Error
-              ? e.message
-              : "Не удалось загрузить задания. Проверьте соединение.",
-          ) +
-          btn("retry", "Повторить") +
-          "</article>";
-      }
+      state = result;
+      render();
     }
-    document.addEventListener("DOMContentLoaded", init);
-    function save() {
-      localStorage.setItem(key, JSON.stringify(local));
+    function show(title, html) {
+      $("h2").textContent = title;
+      $("#body").innerHTML = html;
+      $("#err").textContent = "";
+      if (!modal.open) modal.showModal();
     }
-    function done(i) {
-      return state.demo ? local.done.includes(i) : state.done;
+    function card(title, subtitle, button, extra = "") {
+      return (
+        '<article><div class="row"><span class="avatar" style="background:#6650ea">' +
+        icon("channels") +
+        '</span><div class="grow"><b>' +
+        esc(title) +
+        "</b><small>" +
+        esc(subtitle) +
+        "</small></div>" +
+        extra +
+        "</div>" +
+        button +
+        "</article>"
+      );
     }
+    const active = (c) => !c.closed && c.paid < c.qty;
     function render() {
       $("nav").innerHTML = Object.entries(sections)
         .map(
@@ -518,296 +451,324 @@
             "</button>",
         )
         .join("");
-      const balance = state.demo
-        ? 1250 + local.done.reduce((s, i) => s + list[i][2], 0)
-        : state.balance;
+      const { balance, channels, tasks, campaigns, history } = state;
       const wallet = $("#wallet").innerHTML.replace(
         'id="balance">',
         'id="balance">' + balance.toLocaleString("ru") + " б.",
       );
       const heading = "<h1>" + sections[page] + "</h1>";
+      const add = btn("add", "＋ Добавить канал");
       if (page === "tasks") {
-        let cards = "",
-          count = 0;
-        list.forEach(([name, type, value, pic, color], i) => {
-          if (filter && type !== filter) return;
-          if (!done(i)) count++;
-          cards +=
-            '<article><div class="row"><span class="avatar" style="background:' +
-            color +
-            '">' +
-            icon(pic) +
-            '</span><div class="grow"><b>' +
-            esc(name) +
-            "</b><small>" +
-            actions[type] +
-            '</small></div><span class="badge">+' +
-            value +
-            icon("star") +
-            "</span></div>" +
-            btn(
-              "task" + i,
-              done(i)
-                ? "✓ Баллы начислены"
-                : !state.demo && !state.link
-                  ? "Проверить подписку →"
-                  : actions[type].replace(" на канал", "") + "  →",
-              done(i) ? "soft success" : "soft",
-            ) +
-            "</article>";
-        });
         view.innerHTML =
           wallet +
-          "<h1>Задания <small>" +
-          count +
-          " доступно</small></h1>" +
-          (state.demo
-            ? '<div class="tabs">' +
-              types
-                .map(
-                  (t, i) =>
-                    '<button data-act="filter' +
-                    i +
-                    '" aria-pressed="' +
-                    (filter === i) +
-                    '">' +
-                    t +
-                    "</button>",
-                )
-                .join("") +
-              "</div>"
-            : "") +
-          cards;
-      } else if (page === "profile") {
+          '<div class="row"><h1 class="grow">Задания <small>' +
+          tasks.length +
+          "</small></h1>" +
+          btn("refresh", "Обновить") +
+          "</div>" +
+          (tasks
+            .map((t) =>
+              card(
+                t.title,
+                "@" + t.handle,
+                btn(
+                  "task:" + t.id,
+                  t.started && t.id ? "Продолжить →" : "Подписаться →",
+                  "soft",
+                ),
+                '<span class="badge">+' + t.price + icon("star") + "</span>",
+              ),
+            )
+            .join("") ||
+            "<article>Все доступные задания выполнены. Загляните позже.</article>") +
+          btn("channels", "Продвигать свой канал");
+      }
+      if (page === "channels") {
+        view.innerHTML =
+          heading +
+          "<p>Добавьте публичный канал, где вы владелец или администратор.</p>" +
+          channels
+            .map((c) =>
+              card(
+                c.title,
+                "@" + c.handle,
+                campaigns.some((x) => x.channel === c.id && active(x))
+                  ? btn("ads", "Смотреть результаты", "soft")
+                  : btn("create:" + c.id, "Создать задание", "soft"),
+              ),
+            )
+            .join("") +
+          add;
+      }
+      if (page === "ads") {
+        view.innerHTML =
+          heading +
+          "<article><b>Доступно · " +
+          balance +
+          " б.</b><p>Платите только за подтверждённые подписки. При остановке остаток вернётся на баланс.</p>" +
+          (channels.length ? btn("channels", "Выбрать канал") : add) +
+          "</article>" +
+          campaigns
+            .map((c) => {
+              const left = (c.qty - c.paid) * c.price;
+              return (
+                "<article><b>" +
+                esc(c.title) +
+                "</b><p>" +
+                (active(c)
+                  ? "Активно"
+                  : c.closed
+                    ? "Остановлено"
+                    : "Завершено") +
+                " · " +
+                c.paid +
+                " из " +
+                c.qty +
+                ' подписок</p><progress style="width:100%;accent-color:#6545ef" value="' +
+                c.paid +
+                '" max="' +
+                c.qty +
+                '"></progress><p>Потрачено ' +
+                c.paid * c.price +
+                " б. · " +
+                (c.closed ? "Возвращено " : "В резерве ") +
+                left +
+                " б.</p>" +
+                (active(c)
+                  ? btn(
+                      "stop:" + c.id,
+                      "Остановить и вернуть " + left + " б.",
+                      "soft",
+                    )
+                  : "") +
+                "</article>"
+              );
+            })
+            .join("");
+      }
+      if (page === "profile")
         view.innerHTML =
           heading +
           wallet +
           '<article style="margin-top:16px"><b>' +
-          esc(tg?.initDataUnsafe?.user?.first_name || "Ваш профиль") +
+          esc(tg.initDataUnsafe?.user?.first_name || "Ваш профиль") +
           "</b><p>Выполнено заданий · " +
-          (state.demo ? local.done.length : state.count) +
+          history.length +
+          "</p><p>Мои каналы · " +
+          channels.length +
           "</p>" +
           btn("help", "Как это работает", "soft") +
           "</article>";
-      } else if (page === "channels") {
-        view.innerHTML =
-          heading +
-          "<p>Список каналов хранится на этом устройстве.</p>" +
-          local.channels
-            .map(
-              (n, i) =>
-                "<article><b>@" +
-                esc(n) +
-                "</b>" +
-                btn("create" + i, "Создать задание", "soft") +
-                "</article>",
-            )
-            .join("") +
-          btn("add", "＋ Добавить канал");
-      } else {
-        view.innerHTML =
-          heading +
-          "<article><b>Продвижение канала</b><p>Рассчитайте стоимость задания. Черновики видны только на этом устройстве. Публикация пока недоступна.</p>" +
-          btn(
-            local.channels.length ? "create0" : "add",
-            local.channels.length ? "Создать задание" : "Добавить канал",
-          ) +
-          "</article>" +
-          local.drafts
-            .map(
-              (d, i) =>
-                "<article><b>" +
-                esc(d) +
-                "</b>" +
-                btn("remove" + i, "Удалить черновик", "soft") +
-                "</article>",
-            )
-            .join("");
-      }
     }
-    function show(title, html) {
-      $("h2").textContent = title;
-      $("#body").innerHTML = html;
-      $("#err").textContent = "";
-      if (!modal.open) modal.showModal();
+    function task(id) {
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return modal.close();
+      show(
+        t.title,
+        "<p>@" +
+          esc(t.handle) +
+          " · +" +
+          t.price +
+          " б.</p><p>" +
+          (id
+            ? "Награда за новую подписку. Место не бронируется. После вступления вернитесь и проверьте подписку."
+            : "Подпишитесь и вернитесь для проверки.") +
+          "</p>" +
+          (t.started
+            ? btn("open:" + id, "Открыть канал ↗") +
+              btn("claim:" + id, "Проверить подписку", "soft")
+            : btn("start:" + id, "Начать задание")),
+      );
     }
-    document.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-act]");
-      if (!b) return;
-      const a = b.dataset.act,
-        i = Number(a.match(/\d+$/)?.[0]);
-      if (a === "close") return modal.close();
-      if (a === "retry") return init();
-      if (a === "help")
+    async function perform(a, form) {
+      const [key, value] = a.split(":"),
+        id = Number(value);
+      if (key === "close") return modal.close();
+      if (key === "help")
         return show(
           "Как это работает",
-          "<p>Выберите задание, прочитайте условия и выполните действие. Звезда обозначает баллы приложения. Их нельзя обменять на Telegram Stars.</p><p>" +
-            (state?.demo
-              ? "В демо можно попробовать задания без перехода в Telegram. Тестовые баллы остаются на устройстве."
-              : "Вернитесь из канала и нажмите «Проверить подписку». За один канал награда начисляется один раз.") +
-            "</p>",
+          "<p>Выполняйте задания и зарабатывайте баллы. За каждый канал награда выдаётся один раз.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
         );
-      if (a in sections) {
-        page = a;
+      if (Object.hasOwn(sections, key)) {
+        page = key;
+        modal.close();
         scrollTo(0, 0);
-        return render();
+        if (state) render();
+        return api("state");
       }
-      if (a.startsWith("filter")) filter = i;
-      if (a === "history")
+      if (key === "refresh") {
+        modal.close();
+        return api("state");
+      }
+      if (key === "history")
         return show(
-          "История баллов",
-          state.demo
-            ? local.done
-                .map((j) => "<p>" + list[j][0] + " · +" + list[j][2] + "</p>")
-                .join("") + "<p>Стартовый демобаланс · 1 250</p>"
-            : (state.history || [])
-                .map(
-                  (r) =>
-                    "<p>" +
-                    esc(r.channel === state.channel ? state.name : r.channel) +
-                    " · +" +
-                    r.points +
-                    "</p>",
-                )
-                .join("") || "<p>Здесь появятся награды за задания.</p>",
-        );
-      if (a.startsWith("task")) {
-        const [name, type, value, , , hint] = list[i];
-        return show(
-          name,
-          "<p>" +
-            actions[type] +
-            " · +" +
-            value +
-            " б.</p><p>" +
-            hint +
-            "</p>" +
-            (done(i)
-              ? "<p>✓ Награда уже начислена</p>"
-              : state.demo
-                ? btn("claim" + i, "Выполнить в деморежиме")
-                : (state.link
-                    ? btn(
-                        "open",
-                        state.approval
-                          ? "Перейти к заявке →"
-                          : "Открыть канал →",
-                      )
-                    : "") + btn("claim0", "Проверить подписку", "soft")),
-        );
-      }
-      if (a === "open") return tg.openTelegramLink(state.link);
-      if (a.startsWith("claim")) {
-        if (done(i)) return;
-        b.disabled = true;
-        try {
-          if (state.demo) {
-            local.done.push(i);
-            save();
-          } else {
-            const result = await api("check-subscription");
-            if (!result.done)
-              throw Error(
-                "Подписка пока не найдена. Подпишитесь и повторите проверку.",
-              );
-            state = result;
-          }
-          render();
-          if (b.isConnected)
-            show(
-              "Готово!",
-              "<p>На балансе ещё " +
-                list[i][2] +
-                " б.</p>" +
-                btn("close", "К заданиям"),
-            );
-        } catch (err) {
-          b.disabled = false;
-          if (b.isConnected)
-            $("#err").textContent =
-              err.constructor === Error
-                ? err.message
-                : "Не удалось проверить подписку. Повторите попытку.";
-        }
-        return;
-      }
-      if (a === "add") {
-        show(
-          "Добавить канал",
-          '<form><label>Публичная ссылка или имя<input required placeholder="@channel" maxlength="64"></label><button class="primary">Сохранить на устройстве</button></form>',
-        );
-        $("form").onsubmit = (event) => {
-          event.preventDefault();
-          const n = $("input")
-            .value.trim()
-            .replace(/^(https?:\/\/)?t\.me\/|^@/i, "")
-            .replace(/\/$/, "");
-          if (!/^[a-z][a-z0-9_]{4,31}$/i.test(n))
-            return ($("#err").textContent =
-              "Введите имя канала, например @channel.");
-          if (local.channels.some((c) => c.toLowerCase() === n.toLowerCase()))
-            return ($("#err").textContent = "Этот канал уже добавлен.");
-          local.channels.push(n);
-          save();
-          page = "channels";
-          modal.close();
-          render();
-        };
-        return;
-      }
-      if (a.startsWith("create")) {
-        show(
-          "Новое задание",
-          '<form><label>Канал<select id="channel">' +
-            local.channels
+          "Баллы",
+          "<b>Доступно " +
+            state.balance +
+            " б.</b>" +
+            state.history
               .map(
-                (n, j) =>
-                  "<option " +
-                  (i === j ? "selected" : "") +
-                  ">@" +
-                  esc(n) +
-                  "</option>",
+                (h) =>
+                  "<p>" +
+                  esc(
+                    h.channel === state.channel
+                      ? state.name
+                      : h.title || "Подписка",
+                  ) +
+                  " · +" +
+                  h.points +
+                  " б.</p>",
               )
               .join("") +
-            '</select></label><label>Действие<select id="type">' +
-            types
-              .slice(1)
-              .map((t) => "<option>" + t + "</option>")
-              .join("") +
-            '</select></label><label>Баллы за действие<input id="cost" required type="number" min="1" max="10000" value="10"></label><label>Количество действий<input id="qty" required type="number" min="1" max="10000" value="50"></label><output></output><button class="primary">Сохранить черновик</button></form>',
+            state.campaigns
+              .map(
+                (c) =>
+                  "<p>" +
+                  esc(c.title) +
+                  " · −" +
+                  c.price * (c.closed ? c.paid : c.qty) +
+                  " б. " +
+                  (active(c) ? "(с резервом)" : "") +
+                  "</p>",
+              )
+              .join(""),
         );
-        const form = $("form");
-        form.oninput = () =>
-          ($("output").textContent =
-            "Бюджет · " +
-            Number($("#qty").value) * Number($("#cost").value) +
-            " б.");
-        form.oninput();
-        form.onsubmit = (event) => {
-          event.preventDefault();
-          local.drafts.push(
-            $("#channel").value +
-              " · " +
-              $("#type").value +
-              " · " +
-              $("#qty").value +
-              " × " +
-              $("#cost").value +
-              " = " +
-              $("output").textContent.split("· ")[1],
+      if (key === "task") return task(id);
+      if (key === "start") {
+        await api("start", { id });
+        return task(id);
+      }
+      if (key === "open")
+        return tg.openTelegramLink(
+          "https://t.me/" + state.tasks.find((t) => t.id === id).handle,
+        );
+      if (key === "claim") {
+        await api("check-subscription", { id });
+        if (!state.subscribed)
+          throw Error(
+            "Подписка пока не найдена. Подпишитесь и повторите проверку.",
           );
-          save();
-          modal.close();
-          page = "ads";
-          render();
-        };
+        return show(
+          "Подписка подтверждена",
+          "<p>Ваш баланс · " +
+            state.balance +
+            " б.</p>" +
+            btn("tasks", "К заданиям"),
+        );
+      }
+      if (key === "add")
+        return show(
+          "Добавить канал",
+          '<p>1. В настройках канала добавьте @vzaimobot_dev_bot в администраторы. Права на публикацию и удаление сообщений не нужны.</p><p>2. Укажите публичную ссылку.</p><form data-form="register"><label>Ссылка или имя канала<input name="handle" required maxlength="70" placeholder="https://t.me/channel"></label><button class="primary">Проверить и добавить</button></form>',
+        );
+      if (key === "register") {
+        await api("channels", { handle: form.elements.handle.value });
+        modal.close();
         return;
       }
-      if (a.startsWith("remove")) {
-        local.drafts.splice(i, 1);
-        save();
+      if (key === "create") {
+        const c = state.channels.find((c) => c.id === value);
+        if (!state.balance)
+          return show(
+            "Нужны баллы",
+            "<p>Выполните задание, чтобы оплатить продвижение.</p>" +
+              btn("tasks", "Заработать баллы"),
+          );
+        show(
+          "Новое задание",
+          "<p>Подписка на @" +
+            esc(c.handle) +
+            " · Доступно " +
+            state.balance +
+            ' б.</p><form data-form="publish:' +
+            value +
+            '"><label>Баллы за подписку<input type="number" inputmode="numeric" name="price" value="' +
+            Math.min(2, state.balance) +
+            '" min="1" max="10000" required></label><label>Количество подписок<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
+        );
+        const f = $("form");
+        f.dataset.nonce = crypto.randomUUID();
+        f.oninput = () => {
+          const cost = f.elements.qty.value * f.elements.price.value;
+          f.querySelector("output").textContent =
+            cost > state.balance
+              ? "Не хватает " + (cost - state.balance) + " б."
+              : "В резерв · " +
+                cost +
+                " б. Останется " +
+                (state.balance - cost) +
+                " б.";
+          f.querySelector("button").disabled =
+            cost > state.balance || !f.checkValidity();
+        };
+        return f.oninput();
       }
-      render();
+      if (key === "publish") {
+        await api("publish", {
+          channel: value,
+          price: Number(form.elements.price.value),
+          qty: Number(form.elements.qty.value),
+          nonce: form.dataset.nonce,
+        });
+        page = "ads";
+        render();
+        modal.close();
+        return;
+      }
+      if (key === "stop")
+        return show(
+          "Остановить задание?",
+          "<p>Неиспользованные баллы вернутся на баланс. Возобновить это задание нельзя.</p>" +
+            btn("confirm:" + id, "Остановить") +
+            btn("close", "Отмена", "soft"),
+        );
+      if (key === "confirm") {
+        await api("stop", { id });
+        modal.close();
+      }
+    }
+    async function run(a, form) {
+      if (busy) return;
+      busy = true;
+      $("#err").textContent = "";
+      $("#mode").textContent = "Загрузка…";
+      try {
+        await perform(a, form);
+      } catch (e) {
+        const message =
+          e.constructor === Error
+            ? e.message
+            : "Не удалось связаться с сервером. Обновите список.";
+        if (modal.open) $("#err").textContent = message;
+        else if (!state)
+          view.innerHTML =
+            "<article>" +
+            esc(message) +
+            btn("refresh", "Повторить") +
+            "</article>";
+        else
+          show(
+            "Не удалось выполнить действие",
+            "<p>" + esc(message) + "</p>" + btn("refresh", "Обновить список"),
+          );
+      } finally {
+        busy = false;
+        $("#mode").textContent = "";
+      }
+    }
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (b) run(b.dataset.act);
+    });
+    document.addEventListener("submit", (e) => {
+      e.preventDefault();
+      run(e.target.dataset.form, e.target);
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+      tg = window.Telegram?.WebApp;
+      tg?.ready();
+      tg?.expand();
+      run("refresh");
     });
   </script>
 </html>
