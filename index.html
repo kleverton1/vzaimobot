@@ -153,6 +153,9 @@
       letter-spacing: -0.7px;
       margin: 24px 0 12px;
     }
+    .task-heading { margin: 18px 0 10px; justify-content: space-between; flex-wrap: wrap; }
+    .task-heading h1 { margin: 0; }
+    .refresh-tasks { color: #563ad2; padding: 0 6px; font-size: 14px; }
     h1 small {
       background: #e5e6f2;
       border-radius: 9px;
@@ -454,17 +457,17 @@
       const { balance, channels, tasks, campaigns, history } = state;
       const wallet = $("#wallet").innerHTML.replace(
         'id="balance">',
-        'id="balance">' + balance.toLocaleString("ru") + " б.",
+        'id="balance">' + balance.toLocaleString("ru") + " Б",
       );
       const heading = "<h1>" + sections[page] + "</h1>";
       const add = btn("add", "＋ Добавить канал");
       if (page === "tasks") {
         view.innerHTML =
           wallet +
-          '<div class="row"><h1 class="grow">Задания <small>' +
+          '<div class="row task-heading"><h1>Задания <small>' +
           tasks.length +
           "</small></h1>" +
-          btn("refresh", "Обновить") +
+          btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
           (tasks
             .map((t) =>
@@ -505,7 +508,7 @@
           heading +
           "<article><b>Доступно · " +
           balance +
-          " б.</b><p>Платите только за подтверждённые подписки. При остановке остаток вернётся на баланс.</p>" +
+          " Б</b><p>Платите только за подтверждённые подписки. При остановке остаток вернётся на баланс.</p>" +
           (channels.length ? btn("channels", "Выбрать канал") : add) +
           "</article>" +
           campaigns
@@ -530,14 +533,14 @@
                 c.qty +
                 '"></progress><p>Потрачено ' +
                 c.paid * c.price +
-                " б. · " +
+                " Б · " +
                 (c.closed ? "Возвращено " : "В резерве ") +
                 left +
-                " б.</p>" +
+                " Б</p>" +
                 (active(c)
                   ? btn(
                       "stop:" + c.id,
-                      "Остановить и вернуть " + left + " б.",
+                      "Остановить и вернуть " + left + " Б",
                       "soft",
                     )
                   : "") +
@@ -569,7 +572,7 @@
           esc(t.handle) +
           " · +" +
           t.price +
-          " б.</p><p>" +
+          " Б</p><p>" +
           (id
             ? "Награда за новую подписку. Место не бронируется. После вступления вернитесь и проверьте подписку."
             : "Подпишитесь и вернитесь для проверки.") +
@@ -605,7 +608,7 @@
           "Баллы",
           "<b>Доступно " +
             state.balance +
-            " б.</b>" +
+            " Б</b>" +
             state.history
               .map(
                 (h) =>
@@ -617,7 +620,7 @@
                   ) +
                   " · +" +
                   h.points +
-                  " б.</p>",
+                  " Б</p>",
               )
               .join("") +
             state.campaigns
@@ -627,7 +630,7 @@
                   esc(c.title) +
                   " · −" +
                   c.price * (c.closed ? c.paid : c.qty) +
-                  " б. " +
+                  " Б " +
                   (active(c) ? "(с резервом)" : "") +
                   "</p>",
               )
@@ -652,7 +655,7 @@
           "Подписка подтверждена",
           "<p>Ваш баланс · " +
             state.balance +
-            " б.</p>" +
+            " Б</p>" +
             btn("tasks", "К заданиям"),
         );
       }
@@ -680,7 +683,7 @@
             esc(c.handle) +
             " · Доступно " +
             state.balance +
-            ' б.</p><form data-form="publish:' +
+            ' Б</p><form data-form="publish:' +
             value +
             '"><label>Баллы за подписку<input type="number" inputmode="numeric" name="price" value="' +
             Math.min(2, state.balance) +
@@ -692,12 +695,12 @@
           const cost = f.elements.qty.value * f.elements.price.value;
           f.querySelector("output").textContent =
             cost > state.balance
-              ? "Не хватает " + (cost - state.balance) + " б."
+              ? "Не хватает " + (cost - state.balance) + " Б"
               : "В резерв · " +
                 cost +
-                " б. Останется " +
+                " Б. Останется " +
                 (state.balance - cost) +
-                " б.";
+                " Б";
           f.querySelector("button").disabled =
             cost > state.balance || !f.checkValidity();
         };
