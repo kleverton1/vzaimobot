@@ -1,12 +1,792 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ВзаимоБот — MVP</title>
-<style>
-:root{--bg:#0b1220;--panel:#121c2d;--panel2:#17243a;--line:#263652;--text:#f7f9ff;--muted:#91a0b9;--blue:#5668ff;--cyan:#45c8ff;--green:#4fe09b;--yellow:#ffd85b}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#09101d,#111c30);font:14px Inter,system-ui,sans-serif;color:var(--text)}.app{max-width:460px;margin:auto;min-height:100vh;padding-bottom:82px}.top{padding:18px 18px 12px;display:flex;justify-content:space-between;align-items:center}.brand{font-weight:800;font-size:20px}.brand span{color:#8f72ff}.wallet{background:#202c48;border:1px solid #33476c;border-radius:20px;padding:8px 12px;color:var(--yellow);font-weight:700}.hero{margin:4px 14px 14px;padding:18px;border:1px solid #2a3e64;border-radius:22px;background:radial-gradient(circle at 85% 10%,#443da0 0,#182544 36%,#121b2c 80%)}.hero h1{margin:0 0 7px;font-size:24px}.hero p{margin:0;color:#b5c3da;line-height:1.45}.tabs{display:flex;gap:8px;padding:0 14px 14px;overflow:auto}.tab{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:9px 13px;border-radius:15px;white-space:nowrap}.tab.active{background:#4352d9;color:#fff;border-color:#6370ff}.section{padding:0 14px}.section-head{display:flex;justify-content:space-between;align-items:center;margin:4px 0 10px}.section-head h2{font-size:17px;margin:0}.section-head small{color:var(--muted)}.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;margin:10px 0}.row{display:flex;align-items:center;gap:11px}.avatar{width:43px;height:43px;border-radius:13px;background:linear-gradient(135deg,#3b82f6,#8b5cf6);display:grid;place-items:center;font-size:21px}.grow{flex:1}.title{font-weight:700}.sub{color:var(--muted);font-size:12px;margin-top:3px}.reward{color:var(--yellow);font-weight:800}.action{margin-top:13px;width:100%;border:0;border-radius:12px;padding:11px;background:linear-gradient(90deg,#5865f2,#7658ed);color:white;font-weight:700}.action:active{transform:scale(.98)}.meta{display:flex;justify-content:space-between;margin-top:12px;color:var(--muted);font-size:12px}.bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(460px,100%);display:flex;justify-content:space-around;background:#0d1728ee;border-top:1px solid var(--line);padding:10px 6px 12px;backdrop-filter:blur(12px)}.nav{color:var(--muted);font-size:11px;text-align:center}.nav b{display:block;font-size:20px;margin-bottom:3px}.nav.active{color:#8b7dff}.notice{background:#102d2b;border:1px solid #1d5e51;color:#9cf4cf;padding:11px 13px;border-radius:14px;margin:12px 14px;line-height:1.4}.empty{display:none;padding:30px;text-align:center;color:var(--muted)}
-</style></head><body><main class="app"><header class="top"><div class="brand">Взаимо<span>Бот</span></div><div class="wallet">⭐ <span id="balance">1 250</span></div></header><section class="hero"><h1>Развивайте проекты вместе</h1><p>Подписывайтесь на полезные каналы, выполняйте задания и получайте баллы. Владельцы каналов привлекают активную аудиторию.</p></section><div class="notice">🛡️ Баллы начисляются после проверки действия и могут быть заморожены на срок гарантии.</div><div class="tabs"><button class="tab active" data-filter="all">Все</button><button class="tab" data-filter="subscribe">Подписки</button><button class="tab" data-filter="reaction">Реакции</button><button class="tab" data-filter="comment">Комментарии</button></div><section class="section" id="content"><div class="section-head"><h2>Доступные задания</h2><small id="count">4 задания</small></div><div id="tasks"></div><div class="empty" id="empty">Заданий этого типа пока нет.</div></section><nav class="bottom"><div class="nav active"><b>▣</b>Задания</div><div class="nav"><b>◉</b>Мои каналы</div><div class="nav"><b>♢</b>Реклама</div><div class="nav"><b>♙</b>Профиль</div></nav></main>
-<script>
-const views={tasks:`<div class="section-head"><h2>Доступные задания</h2><small id="count">4 задания</small></div><div id="tasks"></div><div class="empty" id="empty">Заданий этого типа пока нет.</div>`, channels:`<div class="section-head"><h2>Мои каналы</h2><button class="tab active">＋ Добавить</button></div><article class="card"><div class="row"><div class="avatar">₿</div><div class="grow"><div class="title">Крипто Инсайд</div><div class="sub">Подписчики: 12 340 · Потрачено: 2 500 ⭐</div></div></div><button class="action" onclick="showCreateTask()">＋ Создать задание</button></article>`, ads:`<div class="section-head"><h2>Рекламный пул</h2></div><article class="card"><div class="title">Продвигайте свой канал</div><p class="sub">Пополните пул и получайте новых подписчиков через задания.</p><button class="action">Добавить канал в пул</button></article>`, profile:`<div class="section-head"><h2>Профиль</h2></div><article class="card"><div class="row"><div class="avatar">👤</div><div><div class="title">Ваш профиль</div><div class="sub">Выполнено заданий: 128<br>Приглашено друзей: 7</div></div></div></article>`};
-const tasks=[{type:'subscribe',icon:'✈️',name:'Крипто Инсайд',desc:'Подписаться на канал',reward:10,guarantee:'7 дней'},{type:'reaction',icon:'❤️',name:'Фильмы | Кино',desc:'Поставить реакцию под постом',reward:5,guarantee:'—'},{type:'comment',icon:'💬',name:'Психология',desc:'Оставить содержательный комментарий',reward:15,guarantee:'—'},{type:'subscribe',icon:'📣',name:'Маркетинг | Growth',desc:'Подписаться на канал',reward:10,guarantee:'3 дня'}];
-let filter='all';const root=document.querySelector('#tasks');function render(){const shown=tasks.filter(t=>filter==='all'||t.type===filter);root.innerHTML=shown.map((t,i)=>`<article class="card" data-id="${i}"><div class="row"><div class="avatar">${t.icon}</div><div class="grow"><div class="title">${t.name}</div><div class="sub">${t.desc}</div></div><div class="reward">+${t.reward} ⭐</div></div><div class="meta"><span>Гарантия: ${t.guarantee}</span><span>Проверка автоматически</span></div><button class="action" onclick="startTask(${i})">Выполнить задание</button></article>`).join('');document.querySelector('#count').textContent=shown.length+' '+(shown.length===1?'задание':'задания');document.querySelector('#empty').style.display=shown.length?'none':'block'}function openCreateTask(){document.querySelector("#taskForm").style.display="block"}function saveTask(){const l=document.querySelector("#newLink").value;const r=Number(document.querySelector("#newReward").value||10);if(!l){alert("Укажите ссылку на канал");return}alert("Задание опубликовано: "+l+" · "+r+" ⭐");document.querySelector("#taskForm").style.display="none"}function startTask(i){const card=document.querySelector(`[data-id="${i}"]`);const btn=card.querySelector('button');btn.textContent='Проверяем выполнение…';btn.disabled=true;setTimeout(()=>{btn.textContent='✓ Выполнено, начислено +'+tasks[i].reward+' ⭐';btn.style.background='linear-gradient(90deg,#159b70,#36c98d)';let n=Number(document.querySelector('#balance').textContent.replace(/\s/g,''))+tasks[i].reward;document.querySelector('#balance').textContent=n.toLocaleString('ru-RU');},900)}document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');filter=b.dataset.filter;render()});render();document.querySelectorAll('.nav').forEach((n,i)=>n.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active'));n.classList.add('active');const c=document.querySelector('#content');if(i===0){c.innerHTML=views.tasks;render()}else{c.innerHTML=views[['tasks','channels','ads','profile'][i]]}});</script></body></html>
-
-
-
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+  <title>ВзаимоБот</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f4f5fb;
+      color: #171831;
+      font:
+        15px/1.4 system-ui,
+        sans-serif;
+    }
+    main,
+    nav {
+      max-width: 510px;
+      margin: auto;
+    }
+    main {
+      padding: max(16px, env(safe-area-inset-top)) 16px
+        calc(105px + env(safe-area-inset-bottom));
+    }
+    header,
+    .row,
+    .tabs,
+    nav,
+    button,
+    .avatar,
+    .badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      margin-bottom: 18px;
+      font-size: 21px;
+      font-weight: 850;
+      letter-spacing: -0.8px;
+    }
+    strong {
+      color: #6346ef;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      border: none;
+      background: none;
+      justify-content: center;
+      cursor: pointer;
+      font-weight: 650;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 14px;
+      transition: transform 0.15s;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+    svg {
+      width: 22px;
+      height: 22px;
+      flex: none;
+    }
+    .avatar {
+      justify-content: center;
+      border-radius: 16px;
+      width: 48px;
+      height: 48px;
+      color: white;
+      flex: none;
+    }
+    .avatar svg {
+      width: 27px;
+      height: 27px;
+    }
+    header .avatar {
+      background: #6947fd;
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+    }
+    header button {
+      margin-left: auto;
+      padding: 0;
+      color: #666a83;
+    }
+    small,
+    p,
+    .muted {
+      color: #676c85;
+      font-size: 13px;
+      font-weight: 450;
+      letter-spacing: 0;
+    }
+    .hero {
+      background:
+        radial-gradient(ellipse at 90% 15%, #a38aff, transparent 58%),
+        linear-gradient(115deg, #4933ce, #7950ff);
+      border-radius: 24px;
+      padding: 20px;
+      color: white;
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      box-shadow: 0 9px 22px #5430cb23;
+    }
+    .hero button {
+      background: #ffffff26;
+      min-height: 40px;
+      font-size: 13px;
+    }
+    .hero b {
+      display: block;
+      font-size: 36px;
+      margin: 1px 0 12px;
+      letter-spacing: -1px;
+    }
+    .art {
+      position: absolute;
+      right: -12px;
+      top: 0;
+      width: 51%;
+      height: 100%;
+      z-index: -1;
+    }
+    h1,
+    h2 {
+      font-size: 23px;
+      letter-spacing: -0.7px;
+      margin: 24px 0 12px;
+    }
+    h1 small {
+      background: #e5e6f2;
+      border-radius: 9px;
+      padding: 3px 8px;
+      vertical-align: middle;
+    }
+    .tabs {
+      gap: 4px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .tabs button {
+      font-size: 13px;
+      padding: 0 9px;
+      color: #565c76;
+      min-height: 40px;
+    }
+    .tabs [aria-pressed="true"] {
+      background: #22223c;
+      color: white;
+    }
+    article,
+    dialog {
+      background: white;
+      border-radius: 21px;
+      padding: 16px;
+      box-shadow: 0 3px 14px #26215208;
+      border: 1px solid #e8eaf4;
+      margin-bottom: 12px;
+      overflow-wrap: anywhere;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .row b {
+      display: block;
+      letter-spacing: -0.3px;
+      font-size: 16px;
+    }
+    .badge {
+      color: #8e5500;
+      background: #fff3d4;
+      font-weight: 750;
+      border-radius: 12px;
+      padding: 6px 9px;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .badge svg {
+      width: 17px;
+      color: #ffa600;
+      fill: currentColor;
+    }
+    .primary,
+    .soft {
+      width: 100%;
+      background: #6346ed;
+      color: white;
+      margin-top: 15px;
+    }
+    .soft {
+      background: #efedff;
+      color: #563ad2;
+    }
+    .success {
+      color: #087756;
+      background: #def9ee;
+    }
+    nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fffe;
+      border-top: 1px solid #e3e5f0;
+      padding: 9px 4px max(11px, env(safe-area-inset-bottom));
+      backdrop-filter: blur(16px);
+      gap: 0;
+    }
+    nav button {
+      flex: 1;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      padding: 3px;
+      color: #71768c;
+    }
+    nav [aria-current="page"] {
+      color: #603cf3;
+    }
+    dialog {
+      margin: auto;
+      width: min(92%, 440px);
+      padding: 21px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #10133480;
+      backdrop-filter: blur(4px);
+    }
+    dialog h2 {
+      margin: 0;
+    }
+    dialog p,
+    article p {
+      font-size: 15px;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #ccd0e0;
+      border-radius: 12px;
+      margin: 5px 0 15px;
+      background: white;
+      font-size: 16px;
+    }
+    #err {
+      color: #ae2936;
+    }
+    @media (max-width: 380px) {
+      main {
+        padding-inline: 10px;
+      }
+      .tabs button {
+        padding: 0 5px;
+        font-size: 12px;
+      }
+      article {
+        padding: 12px;
+      }
+      .row b {
+        font-size: 14px;
+      }
+      .hero {
+        padding: 16px;
+      }
+      .art {
+        width: 46%;
+      }
+    }
+  </style>
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <main>
+    <header>
+      <span class="avatar" id="logo"></span
+      ><span>Взаимо<strong>Бот</strong></span
+      ><small id="mode"></small
+      ><button aria-label="Как это работает" data-act="help" id="help"></button>
+    </header>
+    <section id="view" aria-live="polite">Загружаем задания…</section>
+  </main>
+  <nav aria-label="Разделы"></nav>
+  <dialog>
+    <div class="row">
+      <h2 class="grow"></h2>
+      <button aria-label="Закрыть" data-act="close">✕</button>
+    </div>
+    <div id="body"></div>
+    <p role="alert" id="err"></p>
+  </dialog>
+  <template id="wallet">
+    <div class="hero">
+      Ваш баланс<b id="balance"></b
+      ><button data-act="history">История баллов →</button>
+      <svg class="art" viewBox="0 0 190 170" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="gold" x2=".8" y2="1">
+            <stop stop-color="#fff9ac" />
+            <stop offset=".45" stop-color="#ffce39" />
+            <stop offset="1" stop-color="#ff8c09" />
+          </linearGradient>
+          <path
+            id="star"
+            d="M0-34 11-12 35-9 17 8 21 32 0 20 -22 32 -17 8 -35-9 -11-12Z"
+            stroke-linejoin="round"
+            stroke-width="6"
+          />
+          <path
+            id="glint"
+            d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12"
+            fill="white"
+          />
+        </defs>
+        <g transform="rotate(-29 95 85)" stroke="#fffa">
+          <ellipse cx="95" cy="85" rx="101" ry="33" />
+          <ellipse cx="95" cy="85" rx="118" ry="52" opacity=".3" />
+        </g>
+        <g transform="translate(95 82) rotate(18) scale(.89 1)">
+          <circle cx="7" cy="6" r="55" fill="#d5600b" />
+          <circle cx="4" cy="3" r="55" fill="#ffac17" />
+          <circle r="54" fill="url(#gold)" stroke="#ffe88a" stroke-width="3" />
+          <circle r="44" stroke="#fff09b" stroke-width="2" fill="#ef8500" />
+          <circle cy="3" r="42" fill="url(#gold)" />
+          <use href="#star" y="4" fill="#df7900" stroke="#df7900" />
+          <use href="#star" fill="#fff6bb" stroke="#fff6bb" />
+        </g>
+        <use href="#glint" x="30" y="46" />
+        <use href="#glint" x="147" y="129" />
+        <use href="#glint" x="134" y="36" />
+      </svg>
+    </div>
+  </template>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      view = $("#view"),
+      modal = $("dialog");
+    const paths = {
+      logo: "M3 9h17l-5-5M21 15H4l5 5",
+      help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3h.01",
+      tasks: "M6 4h12q2 0 2 2v14H4V6q0-2 2-2M8 12l3 3 5-6",
+      channels: "M3 9l17-6-4 18-6-6 5-6-8 4z",
+      ads: "M3 9h5l12-5v16L8 15H3zM8 9v6l2 6",
+      profile: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
+      star: "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
+      coin: "M8 5h6a3.5 3.5 0 0 1 0 7H8h7a3.5 3.5 0 0 1 0 7H8zM6 5h2M6 19h2M10 3v2m4-2v2m-4 14v2m4-2v2",
+      film: "M3 5h18v14H3zM7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4",
+      heart: "M12 21L3 12C-2 5 7 0 12 7c5-7 14-2 9 5z",
+    };
+    const icon = (k) =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[k] +
+      '"/></svg>';
+    const esc = (v) =>
+      String(v)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    const btn = (a, t, c = "primary") =>
+      '<button class="' + c + '" data-act="' + a + '">' + t + "</button>";
+    const sections = {
+      tasks: "Задания",
+      channels: "Мои каналы",
+      ads: "Реклама",
+      profile: "Профиль",
+    };
+    const types = ["Все", "Подписки", "Реакции", "Комментарии"];
+    const actions = [
+      "",
+      "Подписаться на канал",
+      "Поставить реакцию",
+      "Написать комментарий",
+    ];
+    const examples = [
+      [
+        "Крипто Инсайд",
+        1,
+        10,
+        "coin",
+        "#ff9921",
+        "Оставайтесь подписчиком 7 дней.",
+      ],
+      [
+        "Фильмы | Кино",
+        2,
+        5,
+        "film",
+        "#7651ec",
+        "Поставьте реакцию под последним постом.",
+      ],
+      [
+        "Психология",
+        3,
+        15,
+        "heart",
+        "#f05a83",
+        "Оставьте комментарий по теме публикации.",
+      ],
+      [
+        "Маркетинг | Growth",
+        1,
+        10,
+        "ads",
+        "#138fc7",
+        "Оставайтесь подписчиком 3 дня.",
+      ],
+    ];
+    let page = "tasks",
+      filter = 0,
+      tg,
+      state,
+      list,
+      local,
+      key;
+    $("#logo").innerHTML = icon("logo");
+    $("#help").innerHTML = icon("help");
+    async function api(path) {
+      const r = await fetch("/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg?.initData }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const data = await r.json();
+      if (r.status === 401)
+        throw Error("Откройте приложение заново через Telegram.");
+      if (!r.ok || (!data.demo && !data.ok))
+        throw Error("Проверьте настройки канала и права бота.");
+      return data;
+    }
+    async function init() {
+      tg = window.Telegram?.WebApp;
+      tg?.ready();
+      tg?.expand();
+      try {
+        state =
+          location.protocol === "file:" ? { demo: true } : await api("state");
+        key = "vzaimo2-" + (state.user || "demo");
+        local = JSON.parse(
+          localStorage.getItem(key) || '{"done":[],"channels":[],"drafts":[]}',
+        );
+        list = state.demo
+          ? examples
+          : [
+              [
+                state.name,
+                1,
+                state.reward,
+                "channels",
+                "#229ed9",
+                "Подпишитесь и вернитесь сюда для проверки.",
+              ],
+            ];
+        $("#mode").textContent = state.demo ? "Демо" : "";
+        render();
+      } catch (e) {
+        view.innerHTML =
+          "<article>" +
+          esc(
+            e.constructor === Error
+              ? e.message
+              : "Не удалось загрузить задания. Проверьте соединение.",
+          ) +
+          btn("retry", "Повторить") +
+          "</article>";
+      }
+    }
+    document.addEventListener("DOMContentLoaded", init);
+    function save() {
+      localStorage.setItem(key, JSON.stringify(local));
+    }
+    function done(i) {
+      return state.demo ? local.done.includes(i) : state.done;
+    }
+    function render() {
+      $("nav").innerHTML = Object.entries(sections)
+        .map(
+          ([k, t]) =>
+            '<button data-act="' +
+            k +
+            '" ' +
+            (page === k ? 'aria-current="page"' : "") +
+            ">" +
+            icon(k) +
+            t +
+            "</button>",
+        )
+        .join("");
+      const balance = state.demo
+        ? 1250 + local.done.reduce((s, i) => s + list[i][2], 0)
+        : state.balance;
+      const wallet = $("#wallet").innerHTML.replace(
+        'id="balance">',
+        'id="balance">' + balance.toLocaleString("ru") + " б.",
+      );
+      const heading = "<h1>" + sections[page] + "</h1>";
+      if (page === "tasks") {
+        let cards = "",
+          count = 0;
+        list.forEach(([name, type, value, pic, color], i) => {
+          if (filter && type !== filter) return;
+          if (!done(i)) count++;
+          cards +=
+            '<article><div class="row"><span class="avatar" style="background:' +
+            color +
+            '">' +
+            icon(pic) +
+            '</span><div class="grow"><b>' +
+            esc(name) +
+            "</b><small>" +
+            actions[type] +
+            '</small></div><span class="badge">+' +
+            value +
+            icon("star") +
+            "</span></div>" +
+            btn(
+              "task" + i,
+              done(i)
+                ? "✓ Баллы начислены"
+                : actions[type].replace(" на канал", "") + "  →",
+              done(i) ? "soft success" : "soft",
+            ) +
+            "</article>";
+        });
+        view.innerHTML =
+          wallet +
+          "<h1>Задания <small>" +
+          count +
+          " доступно</small></h1>" +
+          (state.demo
+            ? '<div class="tabs">' +
+              types
+                .map(
+                  (t, i) =>
+                    '<button data-act="filter' +
+                    i +
+                    '" aria-pressed="' +
+                    (filter === i) +
+                    '">' +
+                    t +
+                    "</button>",
+                )
+                .join("") +
+              "</div>"
+            : "") +
+          cards;
+      } else if (page === "profile") {
+        view.innerHTML =
+          heading +
+          wallet +
+          '<article style="margin-top:16px"><b>' +
+          esc(tg?.initDataUnsafe?.user?.first_name || "Ваш профиль") +
+          "</b><p>Выполнено заданий · " +
+          (state.demo ? local.done.length : state.count) +
+          "</p>" +
+          btn("help", "Как это работает", "soft") +
+          "</article>";
+      } else if (page === "channels") {
+        view.innerHTML =
+          heading +
+          "<p>Список каналов хранится на этом устройстве.</p>" +
+          local.channels
+            .map(
+              (n, i) =>
+                "<article><b>@" +
+                esc(n) +
+                "</b>" +
+                btn("create" + i, "Создать задание", "soft") +
+                "</article>",
+            )
+            .join("") +
+          btn("add", "＋ Добавить канал");
+      } else {
+        view.innerHTML =
+          heading +
+          "<article><b>Продвижение канала</b><p>Рассчитайте стоимость задания. Черновики видны только на этом устройстве. Публикация пока недоступна.</p>" +
+          btn(
+            local.channels.length ? "create0" : "add",
+            local.channels.length ? "Создать задание" : "Добавить канал",
+          ) +
+          "</article>" +
+          local.drafts
+            .map(
+              (d, i) =>
+                "<article><b>" +
+                esc(d) +
+                "</b>" +
+                btn("remove" + i, "Удалить черновик", "soft") +
+                "</article>",
+            )
+            .join("");
+      }
+    }
+    function show(title, html) {
+      $("h2").textContent = title;
+      $("#body").innerHTML = html;
+      $("#err").textContent = "";
+      if (!modal.open) modal.showModal();
+    }
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-act]");
+      if (!b) return;
+      const a = b.dataset.act,
+        i = Number(a.match(/\d+$/)?.[0]);
+      if (a === "close") return modal.close();
+      if (a === "retry") return init();
+      if (a === "help")
+        return show(
+          "Как это работает",
+          "<p>Выберите задание, прочитайте условия и выполните действие. Звезда обозначает баллы приложения. Их нельзя обменять на Telegram Stars.</p><p>" +
+            (state?.demo
+              ? "В демо можно попробовать задания без перехода в Telegram. Тестовые баллы остаются на устройстве."
+              : "Вернитесь из канала и нажмите «Проверить подписку». За один канал награда начисляется один раз.") +
+            "</p>",
+        );
+      if (a in sections) {
+        page = a;
+        scrollTo(0, 0);
+        return render();
+      }
+      if (a.startsWith("filter")) filter = i;
+      if (a === "history")
+        return show(
+          "История баллов",
+          state.demo
+            ? local.done
+                .map((j) => "<p>" + list[j][0] + " · +" + list[j][2] + "</p>")
+                .join("") + "<p>Стартовый демобаланс · 1 250</p>"
+            : (state.history || [])
+                .map(
+                  (r) =>
+                    "<p>" +
+                    esc(r.channel === state.channel ? state.name : r.channel) +
+                    " · +" +
+                    r.points +
+                    "</p>",
+                )
+                .join("") || "<p>Здесь появятся награды за задания.</p>",
+        );
+      if (a.startsWith("task")) {
+        const [name, type, value, , , hint] = list[i];
+        return show(
+          name,
+          "<p>" +
+            actions[type] +
+            " · +" +
+            value +
+            " б.</p><p>" +
+            hint +
+            "</p>" +
+            (done(i)
+              ? "<p>✓ Награда уже начислена</p>"
+              : state.demo
+                ? btn("claim" + i, "Выполнить в деморежиме")
+                : btn("open", "Открыть канал →") +
+                  btn("claim0", "Проверить подписку", "soft")),
+        );
+      }
+      if (a === "open") return tg.openTelegramLink(state.link);
+      if (a.startsWith("claim")) {
+        if (done(i)) return;
+        b.disabled = true;
+        try {
+          if (state.demo) {
+            local.done.push(i);
+            save();
+          } else {
+            const result = await api("check-subscription");
+            if (!result.done)
+              throw Error(
+                "Подписка пока не найдена. Подпишитесь и повторите проверку.",
+              );
+            state = result;
+          }
+          render();
+          if (b.isConnected)
+            show(
+              "Готово!",
+              "<p>На балансе ещё " +
+                list[i][2] +
+                " б.</p>" +
+                btn("close", "К заданиям"),
+            );
+        } catch (err) {
+          b.disabled = false;
+          if (b.isConnected)
+            $("#err").textContent =
+              err.constructor === Error
+                ? err.message
+                : "Не удалось проверить подписку. Повторите попытку.";
+        }
+        return;
+      }
+      if (a === "add") {
+        show(
+          "Добавить канал",
+          '<form><label>Публичная ссылка или имя<input required placeholder="@channel" maxlength="64"></label><button class="primary">Сохранить на устройстве</button></form>',
+        );
+        $("form").onsubmit = (event) => {
+          event.preventDefault();
+          const n = $("input")
+            .value.trim()
+            .replace(/^(https?:\/\/)?t\.me\/|^@/i, "")
+            .replace(/\/$/, "");
+          if (!/^[a-z][a-z0-9_]{4,31}$/i.test(n))
+            return ($("#err").textContent =
+              "Введите имя канала, например @channel.");
+          if (local.channels.some((c) => c.toLowerCase() === n.toLowerCase()))
+            return ($("#err").textContent = "Этот канал уже добавлен.");
+          local.channels.push(n);
+          save();
+          page = "channels";
+          modal.close();
+          render();
+        };
+        return;
+      }
+      if (a.startsWith("create")) {
+        show(
+          "Новое задание",
+          '<form><label>Канал<select id="channel">' +
+            local.channels
+              .map(
+                (n, j) =>
+                  "<option " +
+                  (i === j ? "selected" : "") +
+                  ">@" +
+                  esc(n) +
+                  "</option>",
+              )
+              .join("") +
+            '</select></label><label>Действие<select id="type">' +
+            types
+              .slice(1)
+              .map((t) => "<option>" + t + "</option>")
+              .join("") +
+            '</select></label><label>Баллы за действие<input id="cost" required type="number" min="1" max="10000" value="10"></label><label>Количество действий<input id="qty" required type="number" min="1" max="10000" value="50"></label><output></output><button class="primary">Сохранить черновик</button></form>',
+        );
+        const form = $("form");
+        form.oninput = () =>
+          ($("output").textContent =
+            "Бюджет · " +
+            Number($("#qty").value) * Number($("#cost").value) +
+            " б.");
+        form.oninput();
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          local.drafts.push(
+            $("#channel").value +
+              " · " +
+              $("#type").value +
+              " · " +
+              $("#qty").value +
+              " × " +
+              $("#cost").value +
+              " = " +
+              $("output").textContent.split("· ")[1],
+          );
+          save();
+          modal.close();
+          page = "ads";
+          render();
+        };
+        return;
+      }
+      if (a.startsWith("remove")) {
+        local.drafts.splice(i, 1);
+        save();
+      }
+      render();
+    });
+  </script>
+</html>

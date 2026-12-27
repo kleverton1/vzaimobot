@@ -1,1 +1,10 @@
-{"name":"vzaimobot-api","type":"module","scripts":{"start":"node index.js"},"dependencies":{"cors":"^2.8.5","dotenv":"^16.4.7","express":"^4.21.2","node-telegram-bot-api":"^0.66.0"}}
+{
+  "name": "vzaimobot-api",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node index.js"
+  }
+}
