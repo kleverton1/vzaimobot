@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+test("private Telegram chooser binds request to user and consumes it once", async (t) => {
+  Object.assign(process.env, {
+    BOT_TOKEN: "test",
+    CHANNEL_ID: "-1",
+    PORT: "0",
+    DB_PATH: ":memory:",
+  });
+  const { server } = await import("./index.js");
+  t.after(() => server.close());
+  const request = fetch,
+    sent = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const data = JSON.parse(opts.body);
+    if (url.endsWith("sendMessage")) sent.push(data);
+    const result = url.endsWith("getChat")
+      ? {
+          id: Number(data.chat_id),
+          type: "channel",
+          title: "Example",
+          username: "example",
+        }
+      : url.endsWith("getMe")
+        ? { id: 90 }
+        : { status: "administrator" };
+    return { json: async () => ({ ok: true, result }) };
+  });
+  const secret = createHmac("sha256", "test")
+    .update("vzaimobot:chooser")
+    .digest("hex");
+  const post = (id, message, key = secret) =>
+    request("http://localhost:" + server.address().port + "/telegram", {
+      method: "POST",
+      headers: { "X-Telegram-Bot-Api-Secret-Token": key },
+      body: JSON.stringify({
+        message: { chat: { type: "private", id }, from: { id }, ...message },
+      }),
+    });
+  assert.equal((await post(1, { text: "/channel" }, "bad")).status, 403);
+  await post(1, { text: "/channel" });
+  const choice = sent[0].reply_markup.keyboard[0][0].request_chat;
+  assert.ok(choice.chat_is_channel && choice.chat_has_username);
+  const shared = {
+    chat_shared: { chat_id: -123, request_id: choice.request_id },
+  };
+  await post(2, shared);
+  assert.equal(sent.length, 1);
+  await post(1, shared);
+  await post(1, shared);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /добавлен/);
+  assert.match(
+    sent[1].reply_markup.inline_keyboard[0][0].web_app.url,
+    /page=channels/,
+  );
+});

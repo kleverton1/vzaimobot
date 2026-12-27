@@ -153,9 +153,19 @@
       letter-spacing: -0.7px;
       margin: 24px 0 12px;
     }
-    .task-heading { margin: 18px 0 10px; justify-content: space-between; flex-wrap: wrap; }
-    .task-heading h1 { margin: 0; }
-    .refresh-tasks { color: #563ad2; padding: 0 6px; font-size: 14px; }
+    .task-heading {
+      margin: 18px 0 10px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .task-heading h1 {
+      margin: 0;
+    }
+    .refresh-tasks {
+      color: #563ad2;
+      padding: 0 6px;
+      font-size: 14px;
+    }
     h1 small {
       background: #e5e6f2;
       border-radius: 9px;
@@ -424,10 +434,16 @@
       $("#err").textContent = "";
       if (!modal.open) modal.showModal();
     }
-    function card(title, subtitle, button, extra = "") {
+    function card(title, subtitle, button, extra = "", channelId = null) {
       return (
         '<article><div class="row"><span class="avatar" style="background:#6650ea">' +
-        icon("channels") +
+        (channelId
+          ? '<img alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;border-radius:inherit" src="/avatar/' +
+            encodeURIComponent(channelId) +
+            '" onerror="this.replaceWith(document.createTextNode(this.dataset.initial))" data-initial="' +
+            esc(Array.from(title)[0] || "@") +
+            '">'
+          : icon("channels")) +
         '</span><div class="grow"><b>' +
         esc(title) +
         "</b><small>" +
@@ -489,7 +505,9 @@
       if (page === "channels") {
         view.innerHTML =
           heading +
-          "<p>Добавьте публичный канал, где вы владелец или администратор.</p>" +
+          (channels.length
+            ? "<p>Выберите канал для продвижения.</p>"
+            : "<p>Подключите публичный канал, где вы владелец или администратор.</p>") +
           channels
             .map((c) =>
               card(
@@ -498,10 +516,13 @@
                 campaigns.some((x) => x.channel === c.id && active(x))
                   ? btn("ads", "Смотреть результаты", "soft")
                   : btn("create:" + c.id, "Создать задание", "soft"),
+                "",
+                c.id,
               ),
             )
             .join("") +
-          add;
+          btn("picker", "Выбрать канал из Telegram") +
+          btn("add", "Добавить по ссылке", "soft");
       }
       if (page === "ads") {
         view.innerHTML =
@@ -659,6 +680,31 @@
             btn("tasks", "К заданиям"),
         );
       }
+      if (key === "picker")
+        return show(
+          "Выбор в Telegram",
+          "<p>Бот пришлёт кнопку в чат. Нажмите её, выберите канал и подтвердите права бота. Для возврата нажмите «Мои каналы».</p>" +
+            btn("pick", "Перейти в чат") +
+            btn("add", "Ввести ссылку", "soft"),
+        );
+      if (key === "pick") {
+        try {
+          await api("picker");
+          tg.close();
+        } catch {
+          return show(
+            "Откройте чат с ботом",
+            "<p>Нажмите «Старт» в чате или отправьте /channel.</p>" +
+              btn("chat", "Открыть чат") +
+              btn("add", "Добавить по ссылке", "soft"),
+          );
+        }
+        return;
+      }
+      if (key === "chat")
+        return tg.openTelegramLink(
+          "https://t.me/vzaimobot_dev_bot?start=choose",
+        );
       if (key === "add")
         return show(
           "Добавить канал",
@@ -768,6 +814,8 @@
       run(e.target.dataset.form, e.target);
     });
     document.addEventListener("DOMContentLoaded", () => {
+      if (new URLSearchParams(location.search).get("page") === "channels")
+        page = "channels";
       tg = window.Telegram?.WebApp;
       tg?.ready();
       tg?.expand();

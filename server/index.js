@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { randomInt, createHmac, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 if (existsSync(".env")) process.loadEnvFile();
 const {
@@ -25,7 +25,11 @@ async function telegram(method, params) {
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: CHANNEL_ID, ...params }),
+      body: JSON.stringify(
+        method === "getChat"
+          ? { chat_id: CHANNEL_ID, ...params }
+          : params || {},
+      ),
       signal: AbortSignal.timeout(8000),
     },
   );
@@ -158,9 +162,173 @@ function snapshot(user) {
     tasks,
   };
 }
+const appUrl = "https://vzaimobot-production.up.railway.app/";
+const secret = createHmac("sha256", BOT_TOKEN || "")
+  .update("vzaimobot:chooser")
+  .digest("hex");
+let ready = false;
+db.exec(
+  "CREATE TABLE IF NOT EXISTS selections(user INTEGER PRIMARY KEY, request INTEGER, expires INTEGER)",
+);
+async function configure() {
+  const url = appUrl + "telegram";
+  const info = await telegram("getWebhookInfo");
+  if (info.url && info.url !== url) throw Error("Webhook in use");
+  await telegram("setWebhook", {
+    url,
+    secret_token: secret,
+    allowed_updates: ["message"],
+  });
+  const current = await telegram("getWebhookInfo");
+  ready = current.url === url;
+  console.log("Channel picker connected:", ready);
+}
+const rights = {
+  is_anonymous: false,
+  can_manage_chat: true,
+  can_delete_messages: false,
+  can_manage_video_chats: false,
+  can_restrict_members: false,
+  can_promote_members: false,
+  can_change_info: false,
+  can_invite_users: false,
+  can_post_stories: false,
+  can_edit_stories: false,
+  can_delete_stories: false,
+  can_post_messages: false,
+  can_edit_messages: false,
+  can_manage_direct_messages: false,
+};
+const reply = (user, text, reply_markup) =>
+  telegram("sendMessage", { chat_id: user, text, reply_markup });
+async function choose(user) {
+  const request = randomInt(1, 2147483647);
+  run(
+    "INSERT OR REPLACE INTO selections VALUES(?,?,?)",
+    user,
+    request,
+    Date.now() + 900000,
+  );
+  await reply(
+    user,
+    "Нажмите кнопку под полем ввода. Выберите публичный канал, где вы администратор. Подтвердите добавление бота с минимальными правами.",
+    {
+      resize_keyboard: true,
+      one_time_keyboard: true,
+      keyboard: [
+        [
+          {
+            text: "Выбрать канал",
+            request_chat: {
+              request_id: request,
+              chat_is_channel: true,
+              chat_has_username: true,
+              user_administrator_rights: rights,
+              bot_administrator_rights: rights,
+            },
+          },
+        ],
+      ],
+    },
+  );
+}
+async function receive(m) {
+  if (m?.chat?.type !== "private" || !m.from || m.chat.id !== m.from.id) return;
+  const user = m.from.id;
+  if (m.text === "/start choose" || m.text === "/channel") return choose(user);
+  const shared = m.chat_shared;
+  if (
+    !shared ||
+    !Number.isSafeInteger(shared.request_id) ||
+    !Number.isSafeInteger(shared.chat_id)
+  )
+    return;
+  if (
+    !run(
+      "DELETE FROM selections WHERE user=? AND request=? AND expires>?",
+      user,
+      shared.request_id,
+      Date.now(),
+    ).changes
+  )
+    return;
+  let message;
+  try {
+    seed ??= await telegram("getChat");
+    const chat = await register(shared.chat_id, user);
+    message =
+      "Канал «" + chat.title + "» добавлен. Теперь можно создать задание.";
+  } catch (e) {
+    message = e.public
+      ? e.message
+      : "Не удалось проверить канал. Добавьте бота в администраторы и повторите выбор.";
+  }
+  await reply(user, message, {
+    inline_keyboard: [
+      [{ text: "Мои каналы", web_app: { url: appUrl + "?page=channels" } }],
+    ],
+  });
+}
+const photos = new Map();
+async function avatar(id, res) {
+  if (!one("SELECT id FROM channels WHERE id=?", id)) {
+    res.writeHead(404);
+    return res.end();
+  }
+  let photo = photos.get(id);
+  if (!photo || photo.until < Date.now()) {
+    const chat = await telegram("getChat", { chat_id: id });
+    if (!chat.username || !chat.photo) {
+      res.writeHead(404);
+      return res.end();
+    }
+    const file = await telegram("getFile", {
+      file_id: chat.photo.small_file_id,
+    });
+    if (!file.file_path || file.file_size > 300000) throw Error();
+    const r = await fetch(
+      "https://api.telegram.org/file/bot" + BOT_TOKEN + "/" + file.file_path,
+      { signal: AbortSignal.timeout(6000) },
+    );
+    if (!r.ok) throw Error();
+    photo = {
+      bytes: Buffer.from(await r.arrayBuffer()),
+      until: Date.now() + 600000,
+    };
+    if (photos.size >= 64) photos.delete(photos.keys().next().value);
+    photos.set(id, photo);
+  }
+  res.writeHead(200, {
+    "Content-Type": "image/jpeg",
+    "Cache-Control": "private, max-age=600",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(photo.bytes);
+}
+async function register(id, user) {
+  const chat = await verify(id, user);
+  const key = String(chat.id);
+  const existing = one("SELECT owner FROM channels WHERE id=?", key);
+  requireThat(
+    !existing || existing.owner === user,
+    "Канал уже добавлен другим администратором.",
+  );
+  run(
+    "INSERT INTO channels VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,handle=excluded.handle",
+    key,
+    user,
+    chat.title,
+    chat.username,
+  );
+  return chat;
+}
 async function action(path, user, data) {
   seed ??= await telegram("getChat");
   const id = data.id ?? 0;
+  if (path === "/picker") {
+    requireThat(ready, "Выбор временно недоступен. Добавьте канал по ссылке.");
+    await choose(user);
+  }
   if (path === "/channels") {
     const handle = String(data.handle)
       .trim()
@@ -170,20 +338,7 @@ async function action(path, user, data) {
       /^[a-z][a-z0-9_]{3,31}$/i.test(handle),
       "Укажите @имя канала или ссылку https://t.me/имя.",
     );
-    const chat = await verify("@" + handle, user);
-    const key = String(chat.id);
-    const existing = one("SELECT owner FROM channels WHERE id=?", key);
-    requireThat(
-      !existing || existing.owner === user,
-      "Канал уже добавлен другим администратором.",
-    );
-    run(
-      "INSERT INTO channels VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,handle=excluded.handle",
-      key,
-      user,
-      chat.title,
-      chat.username,
-    );
+    await register("@" + handle, user);
   }
   if (path === "/publish") {
     const { channel, price, qty, nonce } = data;
@@ -302,11 +457,26 @@ export const server = createServer(async (req, res) => {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return res.end(html);
     }
+    if (path.startsWith("/avatar/") && /^\/avatar\/-\d+$/.test(path))
+      return await avatar(path.slice(8), res);
+    if (path === "/telegram" && req.method === "POST") {
+      if (demo || req.headers["x-telegram-bot-api-secret-token"] !== secret)
+        return send({}, 403);
+      let raw = "";
+      req.setEncoding("utf8");
+      for await (const part of req) {
+        raw += part;
+        if (raw.length > 65536) return send({}, 413);
+      }
+      await receive(JSON.parse(raw).message);
+      return send({ ok: true });
+    }
     if (path === "/health") return send({ ok: true });
     if (
       req.method !== "POST" ||
       ![
         "/state",
+        "/picker",
         "/channels",
         "/publish",
         "/start",
@@ -345,3 +515,6 @@ if (!demo && PORT !== "0")
       console.log("Starter channel public:", Boolean(chat.username));
     })
     .catch(() => console.warn("Starter channel unavailable"));
+
+if (!demo && PORT !== "0")
+  configure().catch(() => console.warn("Channel picker unavailable"));
