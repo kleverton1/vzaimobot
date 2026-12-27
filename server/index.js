@@ -1,3 +1,4 @@
+import { previewExternal } from "./external.js";
 import { proofs } from "./proofs.js";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -694,6 +695,7 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
+        "/external-preview",
         "/collect",
         "/admin",
         "/ticket",
@@ -716,6 +718,27 @@ export const server = createServer(async (req, res) => {
     const data = JSON.parse(body || "{}");
     const user = identify(data.initData);
     if (!Number.isSafeInteger(user)) return send({ error: "auth" }, 401);
+    if (path === "/external-preview") {
+      const preview = previewExternal(data.link);
+      return preview
+        ? send({ ok: true, preview })
+        : send(
+            {
+              message:
+                "Нужна прямая ссылка на канал или видео YouTube, сообщество или запись ВК.",
+            },
+            400,
+          );
+    }
+    if (
+      path === "/publish" &&
+      ((data.platform !== undefined && data.platform !== "telegram") ||
+        data.screenshot !== undefined)
+    )
+      return send(
+        { message: "Задания за баллы доступны только для Telegram." },
+        409,
+      );
     send(await action(path, user, data));
   } catch (err) {
     if (err.public) return send({ message: err.message }, 409);

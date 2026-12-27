@@ -96,6 +96,16 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       },
     });
   }
+  assert.equal(
+    (await call(91, "external-preview", { link: "https://vk.com/club123" }))
+      .preview.rewardEligible,
+    false,
+  );
+  assert.ok(
+    (
+      await call(91, "publish", { platform: "youtube", kind: "sub" })
+    ).message.includes("Telegram"),
+  );
   const visits = await Promise.all([call(91, "state"), call(91, "state")]);
   assert.equal(visits.filter((v) => v.firstVisit).length, 1);
   assert.equal((await call(91, "state")).firstVisit, false);
