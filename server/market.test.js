@@ -25,6 +25,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       ? { id: 99 }
       : url.endsWith("getChat")
         ? {
+            linked_chat_id: -100456,
             type: "channel",
             id: chat_id == "-1" ? -1 : -2,
             username: chat_id == "-1" ? "starter" : "second",
@@ -64,6 +65,37 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     return response.json();
   }
   await (await import("./index.js")).loadOwner();
+  const real = Date.now;
+  let offset = 0;
+  t.mock.method(Date, "now", () => real() + offset);
+  const day = 86401000;
+  const date = () => Math.floor(Date.now() / 1000);
+  async function event(update) {
+    const res = await request(
+      "http://localhost:" + server.address().port + "/telegram",
+      {
+        method: "POST",
+        headers: {
+          "X-Telegram-Bot-Api-Secret-Token": createHmac("sha256", "test")
+            .update("vzaimobot:chooser")
+            .digest("hex"),
+        },
+        body: JSON.stringify(update),
+      },
+    );
+    assert.equal(res.status, 200);
+  }
+  async function join(user) {
+    joined.add(user);
+    await event({
+      chat_member: {
+        chat: { id: -2 },
+        date: date(),
+        old_chat_member: { status: "left" },
+        new_chat_member: { status: "member", user: { id: user } },
+      },
+    });
+  }
   const channel = { handle: "https://t.me/second" };
   assert.ok((await call(2, "channels", channel)).message);
   assert.equal((await call(1, "channels", channel)).channels.length, 1);
@@ -76,7 +108,12 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal((await call(5, "admin")).queue[0].status, "pending");
   const campaign = { price: 3, qty: 3, channel: "-2", nonce: "test-0001" };
   assert.ok((await call(1, "publish", campaign)).message);
-  assert.equal((await call(1, "check-subscription")).balance, 10);
+  const starter = await call(1, "check-subscription");
+  offset += day;
+  assert.equal(
+    (await call(1, "collect", { id: starter.reports[0].id })).balance,
+    10,
+  );
   assert.ok((await call(1, "publish", campaign)).message);
   await call(5, "admin", { channel: "-2", status: "approved" });
   assert.equal((await call(1, "publish", campaign)).balance, 1);
@@ -88,9 +125,12 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.ok((await call(2, "stop", { id: 1 })).message);
   assert.ok((await call(1, "start", { id: 1 })).message);
   await call(2, "start", { id: 1 });
-  joined.add(2);
+  await join(2);
   await Promise.all([1, 2].map(() => call(2, "check-subscription", { id: 1 })));
-  assert.equal((await call(2, "state")).balance, 3);
+  const claim = (await call(2, "state")).reports[0];
+  assert.equal((await call(2, "state")).balance, 0);
+  offset += day;
+  assert.equal((await call(2, "collect", { id: claim.id })).balance, 3);
   assert.equal((await call(1, "stop", { id: 1 })).balance, 7);
   assert.equal(
     (await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0002" }))
@@ -99,13 +139,91 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   );
   for (const u of [3, 4]) {
     await call(u, "start", { id: 2 });
-    joined.add(u);
+    await join(u);
   }
   const results = await Promise.all(
     [3, 4].map((u) => call(u, "check-subscription", { id: 2 })),
   );
-  assert.equal(results.filter((x) => x.balance === 3).length, 1);
+  assert.equal(results.filter((x) => x.reports?.length === 1).length, 1);
   assert.equal((await call(1, "state")).balance, 4);
+  const winner = results.find((x) => x.reports?.length === 1);
+  await event({
+    chat_member: {
+      chat: { id: -2 },
+      date: date(),
+      old_chat_member: { status: "member" },
+      new_chat_member: { status: "left", user: { id: winner.user } },
+    },
+  });
+  assert.equal(
+    (await call(winner.user, "state")).reports[0].status,
+    "rejected",
+  );
+  await call(1, "stop", { id: 2 });
+  assert.equal((await call(1, "state")).balance, 7);
+  const post = "https://t.me/second/12";
+  const group = { id: -100456, type: "supergroup" };
+  await event({
+    message: {
+      chat: group,
+      is_automatic_forward: true,
+      message_id: 7,
+      forward_origin: { type: "channel", chat: { id: -2 }, message_id: 12 },
+    },
+  });
+  const publish = async (kind) =>
+    call(1, "publish", {
+      ...campaign,
+      kind,
+      post,
+      qty: 1,
+      nonce: "test-" + kind,
+    });
+  assert.equal((await publish("reaction")).balance, 4);
+  await call(6, "start", { id: 3 });
+  const react = {
+    chat: group,
+    date: date(),
+    message_id: 7,
+    user: { id: 6 },
+    old_reaction: [],
+    new_reaction: [{ type: "emoji" }],
+  };
+  await event({ message_reaction: { ...react, user: undefined } });
+  assert.ok((await call(6, "check-subscription", { id: 3 })).message);
+  await event({ message_reaction: react });
+  assert.equal((await call(6, "check-subscription", { id: 3 })).balance, 0);
+  await event({ message_reaction: { ...react, new_reaction: [] } });
+  assert.equal((await call(6, "state")).reports[0].status, "rejected");
+  await call(1, "stop", { id: 3 });
+  assert.equal((await publish("comment")).balance, 4);
+  await call(7, "start", { id: 4 });
+  const message = {
+    chat: group,
+    date: date(),
+    message_id: 14,
+    from: { id: 7 },
+    reply_to_message: { message_id: 7 },
+    text: "ok",
+  };
+  await event({ message });
+  assert.ok((await call(7, "check-subscription", { id: 4 })).message);
+  offset += 2000;
+  await event({
+    message: {
+      ...message,
+      date: date(),
+      message_id: 15,
+      text: "Интересно узнать как повлиял этот подход на производительность приложения",
+    },
+  });
+  const pending = await call(7, "check-subscription", { id: 4 });
+  const proof = pending.reports[0].id;
+  assert.ok((await call(5, "admin", { proof })).message);
+  offset += day;
+  assert.ok((await call(7, "collect", { id: proof })).message);
+  assert.ok((await call(5, "admin", { proof })).ok);
+  assert.equal((await call(7, "state")).balance, 3);
   await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0003" });
   assert.equal((await call(1, "state")).balance, 1);
   await call(5, "admin", { channel: "-2", status: "blocked" });

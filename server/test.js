@@ -12,12 +12,17 @@ test("Telegram signature, subscription and award uniqueness", async (t) => {
   t.after(() => server.close());
   const request = fetch;
   let status = "left";
-  t.mock.method(globalThis, "fetch", async (url) => ({
+  t.mock.method(globalThis, "fetch", async (url, opts) => ({
     json: async () => ({
       ok: true,
       result: url.endsWith("/getChat")
         ? { id: -1, title: "Example", username: "example" }
-        : { status },
+        : url.endsWith("getMe")
+          ? { id: 99 }
+          : {
+              status:
+                JSON.parse(opts.body).user_id === 99 ? "administrator" : status,
+            },
     }),
   }));
   const p = new URLSearchParams({
@@ -31,16 +36,34 @@ test("Telegram signature, subscription and award uniqueness", async (t) => {
       .update("auth_date=" + p.get("auth_date") + "\nuser=" + p.get("user"))
       .digest("hex"),
   );
-  const check = async (initData = p.toString()) =>
+  const check = async (
+    initData = p.toString(),
+    path = "check-subscription",
+    id = 0,
+  ) =>
     (
-      await request(
-        "http://localhost:" + server.address().port + "/check-subscription",
-        { method: "POST", body: JSON.stringify({ initData }) },
-      )
+      await request("http://localhost:" + server.address().port + "/" + path, {
+        method: "POST",
+        body: JSON.stringify({ initData, id }),
+      })
     ).json();
   assert.equal((await check(p + "&extra=x")).error, "auth");
-  assert.equal((await check()).balance, 0);
+  assert.ok((await check()).message);
   status = "member";
-  assert.equal((await check()).balance, 10);
-  assert.equal((await check()).balance, 10);
+  const first = await check();
+  assert.equal(first.balance, 0);
+  const id = first.reports[0].id;
+  assert.ok((await check()).message);
+  assert.ok((await check(undefined, "collect", id)).message);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 86401000);
+  p.set("auth_date", String(Math.floor(Date.now() / 1000)));
+  p.set(
+    "hash",
+    createHmac("sha256", key)
+      .update("auth_date=" + p.get("auth_date") + "\nuser=" + p.get("user"))
+      .digest("hex"),
+  );
+  assert.equal((await check(undefined, "collect", id)).balance, 10);
+  assert.ok((await check(undefined, "collect", id)).message);
 });

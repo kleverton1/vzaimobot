@@ -1,3 +1,4 @@
+import { proofs } from "./proofs.js";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { randomInt, createHmac, timingSafeEqual } from "node:crypto";
@@ -86,7 +87,7 @@ function balance(user) {
     one("SELECT coalesce(sum(points),0) AS n FROM awards WHERE user=?", user)
       .n -
     one(
-      "SELECT coalesce(sum(price * CASE WHEN closed THEN paid ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
+      "SELECT coalesce(sum(price * CASE WHEN closed THEN paid+(SELECT count(*) FROM holds WHERE campaign=campaigns.id AND status='pending') ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
       user,
     ).n
   );
@@ -160,6 +161,11 @@ function review(chat, status) {
       id,
     );
     if (status === "blocked")
+      run(
+        "UPDATE holds SET status='rejected',reason='Канал заблокирован' WHERE channel=? AND status='pending'",
+        id,
+      );
+    if (status === "blocked")
       run("UPDATE campaigns SET closed=1 WHERE channel=? AND " + active, id);
   });
 }
@@ -183,6 +189,19 @@ function enforce(chat) {
   }
   requireThat(row?.status === "approved", "Канал ещё не одобрен.");
 }
+const checks = proofs({
+  db,
+  one,
+  all,
+  run,
+  transaction,
+  requireThat,
+  telegram,
+  member,
+  admin,
+  joined,
+  forbidden,
+});
 async function moderation(path, user, d) {
   if (path === "/ticket") {
     const task = d.task ?? null;
@@ -240,7 +259,8 @@ async function moderation(path, user, d) {
       user === panelOwner && (await member(seed.id, user)).status === "creator",
       "Нет доступа.",
     );
-    if (d.answer !== undefined) {
+    if (d.proof) await checks.settle(d.proof, user, true, d.reject);
+    else if (d.answer !== undefined) {
       const text = String(d.answer).trim();
       requireThat(text.length > 0 && text.length <= 800, "Введите ответ.");
       requireThat(
@@ -278,6 +298,7 @@ async function moderation(path, user, d) {
       }
     }
     return {
+      proofs: checks.queue(),
       queue: all(
         "SELECT h.*,r.status,r.description FROM channels h JOIN reviews r ON r.channel=h.id ORDER BY r.status='pending' DESC,h.rowid DESC",
       ),
@@ -289,7 +310,7 @@ async function moderation(path, user, d) {
 
 function snapshot(user) {
   const history = all(
-    "SELECT a.channel,a.points,h.title FROM awards a LEFT JOIN channels h ON h.id=a.channel WHERE a.user=?",
+    "SELECT a.channel,a.points,coalesce(h.title,(SELECT title FROM holds WHERE target=a.channel AND user=a.user)) AS title FROM awards a LEFT JOIN channels h ON h.id=a.channel WHERE a.user=?",
     user,
   );
   const channels = all(
@@ -297,22 +318,30 @@ function snapshot(user) {
     user,
   );
   const campaigns = all(
-    "SELECT c.*, h.title FROM campaigns c JOIN channels h ON h.id=c.channel WHERE c.owner=? ORDER BY c.id DESC",
+    "SELECT c.*, h.title, s.kind,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel WHERE c.owner=? ORDER BY c.id DESC",
     user,
   );
   const tasks = all(
-    `SELECT c.id,c.price,c.qty-c.paid AS remaining,h.title,h.handle,
- EXISTS(SELECT 1 FROM starts s WHERE s.user=? AND s.campaign=c.id) AS started
- FROM campaigns c JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
- AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=c.channel)
+    `SELECT c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
+ EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
+ FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
+ AND c.qty>c.paid+(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending')
+ AND NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
+ AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)
  ORDER BY c.price DESC,c.id DESC`,
+    user,
+    user,
     user,
     user,
     user,
   );
   const channel = String(seed.id);
   const done = history.some((x) => x.channel === channel);
-  if (!done && seed.username)
+  if (
+    !done &&
+    seed.username &&
+    !one("SELECT id FROM holds WHERE user=? AND target=?", user, channel)
+  )
     tasks.unshift({
       id: 0,
       title: seed.title,
@@ -327,6 +356,10 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    reports: all(
+      "SELECT id,title,kind,status,price,due,reason FROM holds WHERE user=? AND status!='paid' ORDER BY id DESC",
+      user,
+    ),
     moderator: user === panelOwner,
     tickets: all(
       "SELECT id,body,title,answer FROM tickets WHERE user=? ORDER BY id DESC LIMIT 50",
@@ -353,7 +386,13 @@ async function configure() {
   await telegram("setWebhook", {
     url,
     secret_token: secret,
-    allowed_updates: ["message"],
+    allowed_updates: [
+      "message",
+      "edited_message",
+      "message_reaction",
+      "chat_member",
+      "my_chat_member",
+    ],
   });
   const current = await telegram("getWebhookInfo");
   ready = current.url === url;
@@ -510,6 +549,12 @@ async function action(path, user, data) {
   seed ??= await telegram("getChat");
   const id = data.id ?? 0;
   const panel = await moderation(path, user, data);
+  if (
+    path === "/start" &&
+    user === panelOwner &&
+    one("SELECT kind FROM specs WHERE campaign=?", id)?.kind === "comment"
+  )
+    requireThat(false, "Модератор не может проверять свои комментарии.");
   if (path === "/picker") {
     requireThat(ready, "Выбор временно недоступен. Добавьте канал по ссылке.");
     await choose(user);
@@ -540,6 +585,7 @@ async function action(path, user, data) {
       "Выберите свой канал.",
     );
     const chat = await verify(channel, user);
+    const spec = await checks.spec(chat, data);
     enforce(chat);
     transaction(() => {
       if (
@@ -568,6 +614,7 @@ async function action(path, user, data) {
         qty,
         nonce,
       );
+      run("INSERT INTO specs VALUES(last_insert_rowid(),?,?,?,?,?)", ...spec);
     });
   }
   if (path === "/stop") {
@@ -591,45 +638,12 @@ async function action(path, user, data) {
       "Задание недоступно. Обновите список.",
     );
     const key = campaign.channel;
-    if (id) enforce(await telegram("getChat", { chat_id: key }));
-    const m = await member(key, user);
-    subscribed = joined(m);
-    if (path === "/start") {
-      requireThat(
-        id && !subscribed,
-        "Вы уже подписаны. Выберите другой канал.",
-      );
-      const chat = await telegram("getChat", { chat_id: key });
-      requireThat(chat.username, "Канал больше не публичный.");
-      run(
-        "UPDATE channels SET handle=?,title=? WHERE id=?",
-        chat.username,
-        chat.title,
-        key,
-      );
-      run("INSERT OR IGNORE INTO starts VALUES(?,?)", user, id);
-    } else if (subscribed)
-      transaction(() => {
-        if (
-          one("SELECT points FROM awards WHERE user=? AND channel=?", user, key)
-        )
-          return;
-        if (id) {
-          requireThat(
-            !admin(m) &&
-              one("SELECT 1 FROM starts WHERE user=? AND campaign=?", user, id),
-            "Сначала начните задание. Администраторы не получают баллы за свой канал.",
-          );
-          requireThat(
-            run("UPDATE campaigns SET paid=paid+1 WHERE id=? AND " + active, id)
-              .changes,
-            "Задание уже завершено. Обновите список.",
-          );
-          run("DELETE FROM starts WHERE user=? AND campaign=?", user, id);
-        }
-        run("INSERT INTO awards VALUES(?,?,?)", user, key, campaign.price);
-      });
+    const chat = id ? await telegram("getChat", { chat_id: key }) : seed;
+    if (id) enforce(chat);
+    await checks.submit(path, user, { ...campaign, id }, chat);
+    subscribed = true;
   }
+  if (path === "/collect") await checks.settle(id, user, false);
   return { ...snapshot(user), ...panel, subscribed };
 }
 export const server = createServer(async (req, res) => {
@@ -655,7 +669,9 @@ export const server = createServer(async (req, res) => {
         raw += part;
         if (raw.length > 65536) return send({}, 413);
       }
-      await receive(JSON.parse(raw).message);
+      const update = JSON.parse(raw);
+      checks.event(update, seed);
+      await receive(update.message);
       return send({ ok: true });
     }
     if (path === "/health") return send({ ok: true });
@@ -663,6 +679,7 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
+        "/collect",
         "/admin",
         "/ticket",
         "/picker",
@@ -709,6 +726,10 @@ if (!demo && PORT !== "0")
   configure().catch(() => console.warn("Channel picker unavailable"));
 
 if (!demo && PORT !== "0") {
+  setInterval(
+    () => checks.release().catch(() => console.warn("Settlement deferred")),
+    60000,
+  ).unref();
   loadOwner().catch(() => console.warn("Moderator unavailable"));
   if (PORT !== "0")
     setInterval(
