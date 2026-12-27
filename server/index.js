@@ -30,7 +30,7 @@ async function telegram(method, params) {
     },
   );
   const data = await res.json();
-  if (!data.ok) throw Error("Telegram unavailable");
+  if (!data.ok) throw Object.assign(Error("Telegram unavailable"), {code:data.error_code});
   return data.result;
 }
 function identify(raw) {
@@ -118,3 +118,21 @@ export const server = createServer(async (req, res) => {
   }
 });
 server.listen(PORT);
+
+// Log only operational status, never tokens, private URLs or user data.
+async function verifyConnection() {
+  let step = 'bot';
+  try {
+    const bot = await telegram('getMe');
+    console.log('Telegram bot match:', bot.username === 'vzaimobot_dev_bot');
+    step = 'channel';
+    const chat = await telegram('getChat');
+    console.log('Telegram channel:', chat.type, chat.username ? 'public' : 'private');
+    step = 'permissions';
+    const member = await telegram('getChatMember', { user_id: bot.id });
+    console.log('Telegram permissions:', member.status);
+  } catch (error) {
+    console.warn('Telegram check failed:', step, error.code || 'network');
+  }
+}
+if (!demo && PORT !== '0') void verifyConnection();
