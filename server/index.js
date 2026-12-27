@@ -60,6 +60,7 @@ function identify(raw) {
   return JSON.parse(p.get("user")).id;
 }
 db.exec(`
+CREATE TABLE IF NOT EXISTS onboarding(user INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, owner INTEGER, title TEXT, handle TEXT);
 CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, owner INTEGER, channel TEXT, price INTEGER, qty INTEGER, paid INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, nonce TEXT, UNIQUE(owner,nonce));
 CREATE UNIQUE INDEX IF NOT EXISTS active_channel ON campaigns(channel) WHERE closed=0 AND paid<qty;
@@ -644,7 +645,13 @@ async function action(path, user, data) {
     subscribed = true;
   }
   if (path === "/collect") await checks.settle(id, user, false);
-  return { ...snapshot(user), ...panel, subscribed };
+  const result = { ...snapshot(user), ...panel, subscribed };
+  if (path === "/state")
+    result.firstVisit = !!run(
+      "INSERT OR IGNORE INTO onboarding(user) VALUES(?)",
+      user,
+    ).changes;
+  return result;
 }
 export const server = createServer(async (req, res) => {
   const path = req.url.split("?")[0];
@@ -673,6 +680,14 @@ export const server = createServer(async (req, res) => {
       checks.event(update, seed);
       await receive(update.message);
       return send({ ok: true });
+    }
+    if (/^\/tour\/[1-4]\.png$/.test(path)) {
+      const bytes = readFileSync(new URL(".." + path, import.meta.url));
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=86400",
+      });
+      return res.end(bytes);
     }
     if (path === "/health") return send({ ok: true });
     if (
