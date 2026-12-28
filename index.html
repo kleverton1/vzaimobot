@@ -462,6 +462,14 @@
       gap: 8px;
       border-radius: 0;
     }
+    .item:disabled {
+      opacity: 1;
+      cursor: default;
+    }
+    .item:disabled .badge {
+      background: #eeeaff;
+      color: #5233ba;
+    }
     .item + .item {
       border-top: 1px solid #e8eaf3;
     }
@@ -1319,7 +1327,7 @@
       const tabs =
         '<div class="switcher"><button aria-pressed="' +
         !completed +
-        '" data-act="available">Доступные · ' +
+        '" data-act="available">В списке · ' +
         tasks.length +
         '</button><button aria-pressed="' +
         completed +
@@ -1340,11 +1348,13 @@
             tasks
               .map(
                 (t) =>
-                  '<button class="item" data-act="task:' +
-                  t.id +
-                  '"><span class="avatar">' +
+                  (t.own
+                    ? '<button class="item" disabled>'
+                    : '<button class="item" data-act="task:' + t.id + '">') +
+                  '<span class="avatar">' +
                   icon("channels") +
                   '</span><span class="grow">' +
+                  (t.own ? '<span class="badge">Ваше задание</span>' : "") +
                   (t.boosted
                     ? '<small class="promoted">↑ Продвигается</small>'
                     : "") +
@@ -1352,10 +1362,12 @@
                   esc(t.title) +
                   "</b><small>" +
                   names[t.kind || "sub"] +
-                  (t.started && t.id ? " · Продолжить" : "") +
-                  '</small></span><span class="badge">+' +
-                  amount(t.price) +
-                  '</span><span aria-hidden="true">›</span></button>',
+                  (t.own
+                    ? '</small><small>За своё задание баллы не начисляются</small></span></button>'
+                    : (t.started && t.id ? " · Продолжить" : "") +
+                      '</small></span><span class="badge">+' +
+                      amount(t.price) +
+                      '</span><span aria-hidden="true">›</span></button>'),
               )
               .join("") +
             "</article>"
@@ -1449,7 +1461,7 @@
 
     function task(id) {
       const t = state.tasks.find((x) => x.id === id);
-      if (!t) return modal.close();
+      if (!t || t.own) return modal.close();
       show(
         t.title,
         "<p>@" +

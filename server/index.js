@@ -412,16 +412,17 @@ function snapshot(user) {
     user,
   );
   const tasks = all(
-    `SELECT (SELECT max(id) FROM boosts WHERE campaign=c.id AND expires>?) AS boosted,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
+    `SELECT (SELECT max(id) FROM boosts WHERE campaign=c.id AND expires>?) AS boosted,c.owner=? AS own,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
  EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
- FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
+ FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active}
  AND NOT EXISTS(SELECT 1 FROM people WHERE user=c.owner AND blocked IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM people WHERE (user=c.owner AND inviter=?) OR (user=? AND inviter=c.owner))
  AND c.qty>c.paid+(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending')
- AND NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
- AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)
+ AND (c.owner=? OR (NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
+ AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)))
  ORDER BY boosted DESC,c.price DESC,c.id DESC`,
     Date.now(),
+    user,
     user,
     user,
     user,

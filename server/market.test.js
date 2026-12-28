@@ -125,7 +125,11 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal((await call(5, "admin")).inbox[0].title, "Test");
   await call(5, "admin", { id: 1, answer: "ok" });
   assert.equal((await call(2, "state")).tickets[0].answer, "ok");
-  assert.equal((await call(1, "publish", campaign)).tasks.length, 0);
+  const own = (await call(1, "publish", campaign)).tasks;
+  assert.deepEqual(own.map(t => [t.id, t.own]), [[1, 1]]);
+  assert.equal((await call(2, "state")).tasks.find(t => t.id === 1).own, 0);
+  assert.ok((await call(1, "check-subscription", { id: 1 })).message);
+  assert.equal((await call(1, "state")).balance, 1);
   assert.ok((await call(2, "stop", { id: 1 })).message);
   assert.ok((await call(1, "start", { id: 1 })).message);
   await call(2, "start", { id: 1 });
@@ -137,7 +141,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.ok((await call(2, "collect", { id: claim.id })).message);
   offset += day;
   assert.equal((await call(2, "collect", { id: claim.id })).balance, 3);
-  assert.equal((await call(1, "stop", { id: 1 })).balance, 7);
+  const stopped = await call(1, "stop", { id: 1 });
+  assert.equal(stopped.balance, 7);
+  assert.equal(stopped.tasks.length, 0);
   assert.equal(
     (await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0002" }))
       .balance,
