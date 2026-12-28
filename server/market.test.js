@@ -1,11 +1,17 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as pathJoin } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 test("channel ownership, budget, transfer, refund and last slot", async (t) => {
+  const dir = mkdtempSync(pathJoin(tmpdir(), "market-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   Object.assign(process.env, {
     BOT_TOKEN: "test",
     CHANNEL_ID: "-1",
-    DB_PATH: ":memory:",
+    DB_PATH: pathJoin(dir, "test.db"),
     PORT: "0",
   });
   const { server } = await import("./index.js");
@@ -126,8 +132,11 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   await call(5, "admin", { id: 1, answer: "ok" });
   assert.equal((await call(2, "state")).tickets[0].answer, "ok");
   const own = (await call(1, "publish", campaign)).tasks;
-  assert.deepEqual(own.map(t => [t.id, t.own]), [[1, 1]]);
-  assert.equal((await call(2, "state")).tasks.find(t => t.id === 1).own, 0);
+  assert.deepEqual(
+    own.map((t) => [t.id, t.own]),
+    [[1, 1]],
+  );
+  assert.equal((await call(2, "state")).tasks.find((t) => t.id === 1).own, 0);
   assert.ok((await call(1, "check-subscription", { id: 1 })).message);
   assert.equal((await call(1, "state")).balance, 1);
   assert.ok((await call(2, "stop", { id: 1 })).message);
@@ -283,4 +292,63 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     1,
   );
   assert.equal((await call(1, "state")).balance, 2);
+
+  const vip = {
+    channel: "-2",
+    offer: "Новости города",
+    theme: 1,
+    nonce: "vip-00001",
+    price: 1,
+    qty: 1,
+  };
+  assert.match((await call(1, "vip", vip)).message, /Недостаточно/);
+  const fixture = new DatabaseSync(process.env.DB_PATH);
+  t.after(() => fixture.close());
+  fixture.exec("INSERT INTO awards VALUES(1,'fixture',3000)");
+  assert.match(
+    (await call(1, "vip", { ...vip, offer: "Казино" })).message,
+    /Введите/,
+  );
+  const ad = await call(1, "vip", vip);
+  assert.equal(ad.balance, 2002);
+  assert.equal(ad.banners.length, 1);
+  assert.equal(ad.banners[0].own, 1);
+  assert.equal(ad.campaigns[0].qty, 40);
+  assert.equal((await call(1, "vip", vip)).balance, 2002);
+  const job = { id: ad.banners[0].id };
+  assert.ok((await call(1, "start", job)).message);
+  assert.equal((await call(22, "state")).banners[0].price, 25);
+  await call(22, "start", job);
+  await join(22);
+  const vipPending = await call(22, "check-subscription", job);
+  assert.equal(vipPending.balance, 7.5);
+  offset += day;
+  const expired = await call(1, "state");
+  assert.equal(expired.banners.length, 0);
+  assert.equal(expired.balance, 2002);
+  assert.ok((await call(23, "start", job)).message);
+  assert.equal(
+    (await call(22, "collect", { id: vipPending.reports[0].id })).balance,
+    25,
+  );
+  const again = await call(1, "vip", { ...vip, nonce: "vip-00002" });
+  assert.equal(
+    (await call(1, "stop", { id: again.banners[0].id })).balance,
+    1002,
+  );
+  for (let i = 100; i < 105; i++) {
+    fixture
+      .prepare(
+        "INSERT INTO campaigns(id,owner,channel,price,qty,nonce) VALUES(?,?,?,25,40,'test')",
+      )
+      .run(i, i, String(-i));
+    fixture
+      .prepare("INSERT INTO vip VALUES(?,?,0,'test')")
+      .run(i, Date.now() + 10000);
+  }
+  assert.match(
+    (await call(1, "vip", { ...vip, nonce: "vip-00003" })).message,
+    /пять мест/,
+  );
+  assert.equal((await call(1, "state")).balance, 1002);
 });

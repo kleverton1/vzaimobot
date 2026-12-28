@@ -117,37 +117,6 @@
       font-weight: 450;
       letter-spacing: 0;
     }
-    .hero {
-      background:
-        radial-gradient(ellipse at 90% 15%, #a38aff, transparent 58%),
-        linear-gradient(115deg, #4933ce, #7950ff);
-      border-radius: 24px;
-      padding: 20px;
-      color: white;
-      position: relative;
-      overflow: hidden;
-      isolation: isolate;
-      box-shadow: 0 9px 22px #5430cb23;
-    }
-    .hero button {
-      background: #ffffff26;
-      min-height: 40px;
-      font-size: 13px;
-    }
-    .hero b {
-      display: block;
-      font-size: 36px;
-      margin: 1px 0 12px;
-      letter-spacing: -1px;
-    }
-    .art {
-      position: absolute;
-      right: -12px;
-      top: 0;
-      width: 51%;
-      height: 100%;
-      z-index: -1;
-    }
     h1,
     h2 {
       font-size: 23px;
@@ -320,12 +289,6 @@
       .row b {
         font-size: 14px;
       }
-      .hero {
-        padding: 16px;
-      }
-      .art {
-        width: 46%;
-      }
     }
     #tour {
       width: min(94%, 450px);
@@ -413,25 +376,6 @@
     }
     #prevStep {
       width: 32%;
-    }
-    .hero .walletActions {
-      display: flex;
-      gap: 6px;
-      position: relative;
-      flex-wrap: wrap;
-    }
-    .hero .walletActions button {
-      background: #402ba5;
-      color: white;
-      min-height: 42px;
-    }
-    .hero .walletActions button:first-child {
-      background: white;
-      color: #5133cd;
-    }
-    .hero .art {
-      height: 79%;
-      width: 45%;
     }
     .switcher {
       display: flex;
@@ -585,12 +529,241 @@
         }
       }
     }
+    header {
+      gap: 6px;
+      font-size: clamp(16px, 4.9vw, 21px);
+      margin-bottom: 12px;
+    }
+    #mode {
+      position: absolute;
+      top: 1px;
+      left: 16px;
+      font-size: 10px;
+    }
+    #cash {
+      margin-left: auto;
+      background: #ebe6ff;
+      border-radius: 20px;
+      gap: 0;
+      white-space: nowrap;
+      padding-left: 9px;
+    }
+    #cash button {
+      font-size: 14px;
+      color: #5234ce;
+      min-height: 36px;
+      min-width: 0;
+    }
+    #cash button:last-child {
+      border-radius: 50%;
+      background: #6744ed;
+      color: white;
+      width: 28px;
+      min-height: 28px;
+      margin: 4px 4px 4px 6px;
+      font-size: 20px;
+    }
+    @media (max-width: 370px) {
+      header #logo {
+        display: none;
+      }
+      header {
+        gap: 3px;
+      }
+    }
+    header {
+      flex-wrap: wrap;
+    }
+    .vip {
+      --accent: #a58fff;
+      --base: #4625bd;
+      --glow: #8060ff;
+      background:
+        radial-gradient(ellipse at 92% 10%, var(--glow), transparent 62%),
+        linear-gradient(120deg, #171335, var(--base));
+      color: white;
+      border-radius: 23px;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      padding: 16px 18px;
+      box-shadow: 0 10px 24px #25136f20;
+      touch-action: pan-y;
+      user-select: none;
+      min-height: 182px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .vip.t1 {
+      --base: #065066;
+      --accent: #79ffef;
+      --glow: #00a797;
+    }
+    .vip.t2 {
+      --base: #882653;
+      --accent: #ffba99;
+      --glow: #ff805a;
+    }
+    .vip:before,
+    .vip:after {
+      content: "";
+      position: absolute;
+      right: -58px;
+      top: -35px;
+      width: 210px;
+      height: 210px;
+      border-radius: 50%;
+      border: 1px solid #ffffff4d;
+      z-index: -1;
+      box-shadow:
+        0 0 0 18px #ffffff09,
+        0 0 0 40px #ffffff0a;
+    }
+    .vip:after {
+      right: -86px;
+      top: 2px;
+      transform: rotate(-32deg);
+      height: 105px;
+      width: 255px;
+      box-shadow: none;
+    }
+    .vip .emblem {
+      position: absolute;
+      right: 5%;
+      top: 28%;
+      width: 21%;
+      max-width: 84px;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #fff1ad, #e88b09);
+      box-shadow:
+        inset 0 0 0 3px #ffed97,
+        0 6px 0 #bc630b,
+        0 9px 18px #15053670;
+      display: grid;
+      place-items: center;
+      transform: rotate(-12deg);
+    }
+    .vip .emblem {
+      font-size: 30px;
+      font-weight: 850;
+      text-shadow: 0 2px 3px #a85509;
+    }
+    .vipTools {
+      flex-wrap: wrap;
+    }
+    .vipTools [data-act="pauseVip"] {
+      font-size: 12px;
+    }
+    .emblem img {
+      width: 93%;
+      height: 93%;
+      border-radius: 50%;
+      object-fit: cover;
+      transform: rotate(12deg);
+    }
+    .emblem svg {
+      width: 66%;
+      height: 66%;
+      filter: drop-shadow(0 3px 1px #b15a12);
+    }
+    .emblem:after {
+      content: "✦";
+      position: absolute;
+      right: -8px;
+      top: -13px;
+      font-size: 23px;
+    }
+    .vip .kicker {
+      color: #ffdc81;
+      letter-spacing: 1px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .vip b {
+      display: block;
+      font-size: 20px;
+      line-height: 1.15;
+      letter-spacing: -0.4px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .vip .copy {
+      width: 72%;
+      font-size: 13px;
+      line-height: 1.32;
+      overflow-wrap: anywhere;
+    }
+    .vip .copy div {
+      margin-top: 5px;
+      color: #eeeaff;
+    }
+    .vip button,
+    .vip .sample {
+      align-self: flex-start;
+      background: #fff;
+      color: #2e2257;
+      font-size: 13px;
+      min-height: 36px;
+      padding: 9px 13px;
+      border-radius: 12px;
+      font-weight: 750;
+    }
+    .vipTools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 4px 0 10px;
+    }
+    .vipTools button {
+      min-height: 36px;
+      padding: 0 7px;
+      font-size: 14px;
+      color: #5736d1;
+    }
+    .vipTools button:last-child {
+      margin-left: auto;
+      font-size: 13px;
+    }
+    .vipTools span {
+      font-size: 12px;
+      color: #676384;
+    }
+    #deck {
+      margin-bottom: 14px;
+    }
+    #deck .vip {
+      animation: appearVip 0.28s ease-out;
+    }
+    @keyframes appearVip {
+      from {
+        opacity: 0.7;
+        transform: translateX(4px);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #deck .vip {
+        animation: none;
+      }
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
     <header>
       <span class="avatar" id="logo"></span
       ><span>Взаим<strong>ности</strong></span
+      ><span id="cash" class="row"
+        ><button
+          id="money"
+          data-act="history"
+          aria-label="История баллов"
+        ></button
+        ><button data-act="buy" aria-label="Пополнение пока недоступно">
+          +
+        </button></span
       ><small id="mode"></small
       ><button id="notices" data-act="notices" aria-label="Уведомления">
         <svg
@@ -633,51 +806,6 @@
       ><button id="nextStep" class="primary" autofocus>Далее</button>
     </footer>
   </dialog>
-  <template id="wallet">
-    <div class="hero">
-      Ваш баланс<b id="balance"></b>
-      <div class="walletActions">
-        <button data-act="buy">＋ Купить баллы</button
-        ><button data-act="history">История</button>
-      </div>
-      <svg class="art" viewBox="0 0 190 170" fill="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="gold" x2=".8" y2="1">
-            <stop stop-color="#fff9ac" />
-            <stop offset=".45" stop-color="#ffce39" />
-            <stop offset="1" stop-color="#ff8c09" />
-          </linearGradient>
-          <path
-            id="star"
-            d="M0-34 11-12 35-9 17 8 21 32 0 20 -22 32 -17 8 -35-9 -11-12Z"
-            stroke-linejoin="round"
-            stroke-width="6"
-          />
-          <path
-            id="glint"
-            d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12"
-            fill="white"
-          />
-        </defs>
-        <g transform="rotate(-29 95 85)" stroke="#fffa">
-          <ellipse cx="95" cy="85" rx="101" ry="33" />
-          <ellipse cx="95" cy="85" rx="118" ry="52" opacity=".3" />
-        </g>
-        <g transform="translate(95 82) rotate(18) scale(.89 1)">
-          <circle cx="7" cy="6" r="55" fill="#d5600b" />
-          <circle cx="4" cy="3" r="55" fill="#ffac17" />
-          <circle r="54" fill="url(#gold)" stroke="#ffe88a" stroke-width="3" />
-          <circle r="44" stroke="#fff09b" stroke-width="2" fill="#ef8500" />
-          <circle cy="3" r="42" fill="url(#gold)" />
-          <use href="#star" y="4" fill="#df7900" stroke="#df7900" />
-          <use href="#star" fill="#fff6bb" stroke="#fff6bb" />
-        </g>
-        <use href="#glint" x="30" y="46" />
-        <use href="#glint" x="147" y="129" />
-        <use href="#glint" x="134" y="36" />
-      </svg>
-    </div>
-  </template>
   <script>
     const $ = (s) => document.querySelector(s),
       view = $("#view"),
@@ -1069,6 +1197,216 @@
         "</details>"
       );
     }
+    let position = 0,
+      rotateAt = 0,
+      paused = false,
+      swipe = null;
+    function bannerCard(b, preview = false) {
+      const available =
+        b && (preview || state.tasks.some((t) => t.id === b.id && !t.own));
+      const label = !b
+        ? "Разместить за 1 000 Б"
+        : b.own
+          ? "Ваше объявление"
+          : available
+            ? names[b.kind] + " · +25 Б"
+            : "Смотреть канал";
+      const action = !b
+        ? "vip"
+        : b.own
+          ? "ads"
+          : available
+            ? "task:" + b.id
+            : "visit:" + b.id;
+      const art = b
+        ? '<img alt="" onerror="this.replaceWith(document.createTextNode(this.dataset.initial))" data-initial="' +
+          esc(Array.from(b.title)[0] || "★") +
+          '" src="/avatar/' +
+          encodeURIComponent(b.channel) +
+          '">'
+        : '<svg viewBox="0 0 40 40"><path fill="#fff7c0" d="M20 2 26 14 39 16 29 25 31 38 20 32 9 38 11 25 1 16 14 14Z"/></svg>';
+      return (
+        '<div class="vip t' +
+        (b?.theme || 0) +
+        '"><div class="kicker">✦ VIP · ' +
+        (b
+          ? b.own
+            ? "ВАШ БАННЕР"
+            : available
+              ? "НАГРАДА 25 Б"
+              : b.remaining
+                ? "БЕЗ НАГРАДЫ"
+                : "НАГРАДЫ РАЗОБРАНЫ"
+          : "5 МЕСТ") +
+        '</div><div class="emblem">' +
+        art +
+        '</div><div class="copy"><b>' +
+        esc(b?.title || "Ваш канал здесь") +
+        "</b><div>" +
+        esc(
+          b?.offer ||
+            "24 часа на главной. До 40 действий с наградой 25 Б за каждое.",
+        ) +
+        "</div></div>" +
+        (preview
+          ? '<span class="sample">' + label + "</span>"
+          : btn(action, label, "vipAction")) +
+        "</div>"
+      );
+    }
+    function drawDeck(step = 0) {
+      const deck = $("#deck");
+      if (!deck) return;
+      const list = state.banners || [],
+        n = list.length;
+      position = n ? (position + step + n) % n : 0;
+      const b = list[position];
+      deck.innerHTML =
+        bannerCard(b) +
+        (n
+          ? '<div class="vipTools">' +
+            (n > 1
+              ? '<button aria-label="Предыдущий баннер" data-act="prevVip">‹</button><span>' +
+                (position + 1) +
+                " / " +
+                n +
+                '</span><button aria-label="Следующий баннер" data-act="nextVip">›</button><button aria-label="Автопрокрутка" aria-pressed="' +
+                !paused +
+                '" data-act="pauseVip">' +
+                (paused ? "▶" : "❚❚") +
+                "</button>"
+              : "") +
+            (!b.own ? btn("report:" + b.id, "Жалоба", "flag") : "") +
+            btn(
+              "vip",
+              n === 5 ? "Все 5 мест заняты" : "＋ Разместить",
+              "place",
+            ) +
+            "</div>"
+          : "");
+      rotateAt = Date.now() + 5000;
+    }
+    document.addEventListener(
+      "touchstart",
+      (e) => {
+        swipe = e.target.closest("#deck .vip") ? e.touches[0] : null;
+      },
+      { passive: true },
+    );
+    document.addEventListener("touchcancel", () => (swipe = null));
+    document.addEventListener(
+      "touchend",
+      (e) => {
+        if (!swipe) return;
+        const x = e.changedTouches[0].clientX - swipe.clientX,
+          y = e.changedTouches[0].clientY - swipe.clientY;
+        swipe = null;
+        if (
+          Math.abs(x) > 40 &&
+          Math.abs(x) > Math.abs(y) &&
+          state.banners.length > 1
+        ) {
+          if (e.cancelable) e.preventDefault();
+          drawDeck(x < 0 ? 1 : -1);
+        }
+      },
+      { passive: false },
+    );
+    setInterval(() => {
+      if (
+        !$("#deck") ||
+        document.hidden ||
+        modal.open ||
+        tour.open ||
+        busy ||
+        swipe
+      )
+        return;
+      if (state.banners?.some((b) => b.expires <= now())) {
+        const expired = new Set(
+          state.banners.filter((b) => b.expires <= now()).map((b) => b.id),
+        );
+        state.tasks = state.tasks.filter((t) => !expired.has(t.id));
+        state.banners = state.banners.filter((b) => !expired.has(b.id));
+        render();
+        return;
+      }
+      if (!paused && state.banners?.length > 1 && Date.now() >= rotateAt)
+        drawDeck(1);
+    }, 200);
+    function vipForm() {
+      const choices = state.channels.filter(
+        (c) =>
+          c.status === "approved" &&
+          !state.campaigns.some((x) => x.channel === c.id && active(x)),
+      );
+      const info =
+        "<p>1 000 Б за 24 часа на главной. До 40 действий по 25 Б включены. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p>";
+      const live = state.banners || [];
+      if (live.some((b) => b.own))
+        return show(
+          "Ваш баннер уже на главной",
+          info + btn("ads", "Смотреть результаты"),
+        );
+      if (live.length >= 5)
+        return show(
+          "Все места заняты",
+          "<p>Ближайшее освобождение — " +
+            when(Math.min(...live.map((b) => b.expires))) +
+            "</p>" +
+            btn("refresh", "Обновить"),
+        );
+      if (!choices.length)
+        return show(
+          "VIP-размещение",
+          info +
+            "<p>Нужен одобренный канал без активного задания. Сначала подключите канал или дождитесь завершения текущего задания.</p>" +
+            btn("channels", "Мои каналы"),
+        );
+      show(
+        "Ваш VIP-баннер",
+        '<div id="preview"></div><form data-form="postVip"><label>Канал<select name="channel">' +
+          choices
+            .map(
+              (c) =>
+                '<option value="' +
+                esc(c.id) +
+                '">' +
+                esc(c.title) +
+                "</option>",
+            )
+            .join("") +
+          '</select></label><label>Оформление<select name="theme"><option value="0">Аметист</option><option value="1">Лагуна</option><option value="2">Закат</option></select></label><label>Что найдут в канале?<input name="offer" maxlength="65" minlength="3" placeholder="Например, идеи для поездок по России" required></label><label>Задание<select name="kind"><option value="sub">Подписка</option><option value="reaction">Реакция в обсуждении</option><option value="comment">Комментарий</option></select></label><label id="vipPost" hidden>Ссылка на пост<input name="post" type="url" required disabled placeholder="https://t.me/channel/123"></label>' +
+          info +
+          "<p>Число выполнений не гарантируется. Плата фиксированная, без возврата при остановке. Один баннер на участника.</p>" +
+          (state.balance >= 1000
+            ? '<button class="primary">Разместить за 1 000 Б</button>'
+            : "<p>Не хватает " +
+              amount(1000 - state.balance) +
+              '</p><button type="button" class="primary" data-act="tasks">Заработать баллы</button>') +
+          "</form>",
+      );
+      const f = $("#body form"),
+        v = f.elements;
+      f.dataset.nonce = crypto.randomUUID();
+      f.oninput = () => {
+        const c = choices.find((c) => c.id === v.channel.value);
+        $("#vipPost").hidden = v.post.disabled = v.kind.value === "sub";
+        $("#preview").innerHTML = bannerCard(
+          {
+            channel: c.id,
+            title: c.title,
+            theme: Number(v.theme.value),
+            kind: v.kind.value,
+            offer: v.offer.value.trim() || "Здесь появится ваш текст",
+          },
+          true,
+        );
+      };
+      f.onchange = f.oninput;
+      f.oninput();
+    }
+
     function render() {
       $("#notices").classList.toggle(
         "marked",
@@ -1089,21 +1427,19 @@
         )
         .join("");
       const { balance, channels, tasks, campaigns, history } = state;
-      const wallet = $("#wallet").innerHTML.replace(
-        'id="balance">',
-        'id="balance">' + balance.toLocaleString("ru") + " Б",
-      );
+      $("#money").textContent = amount(balance);
       const heading = "<h1>" + sections[page] + "</h1>";
       const add = btn("channels", "＋ Подключить канал");
       if (page === "tasks") {
         view.innerHTML =
-          wallet +
+          '<div id="deck" aria-live="off"></div>' +
           '<div class="row task-heading"><h1>Задания <small>' +
           tasks.length +
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
           listing(tasks);
+        drawDeck();
         if (state.community?.blocked)
           view.innerHTML =
             "<article><b>Доступ ограничен</b><p>" +
@@ -1148,12 +1484,34 @@
           heading +
           "<article><b>Доступно · " +
           balance +
-          " Б</b><p>Оплачиваются только подтверждённые действия. При остановке вернём свободный остаток. Баллы за заявки на проверке останутся в резерве.</p>" +
+          " Б</b>" +
+          btn("vip", "Разместить VIP-баннер", "soft") +
+          "<p>В обычных заданиях оплачиваются только подтверждённые действия. При остановке вернём свободный остаток. Баллы за заявки на проверке останутся в резерве.</p>" +
           "<p>Каналы об азартных играх и с контентом 18+ запрещены. Продвижение доступно после проверки.</p>" +
           (channels.length ? btn("channels", "Выбрать канал") : add) +
           "</article>" +
           campaigns
             .map((c) => {
+              if (c.vipUntil)
+                return (
+                  "<article><b>VIP · " +
+                  esc(c.title) +
+                  "</b><p>" +
+                  (c.vipUntil <= now()
+                    ? "Срок истёк"
+                    : c.closed
+                      ? "Остановлено"
+                      : "На главной до " + when(c.vipUntil)) +
+                  "</p><p>Размещение · 1 000 Б<br>Оплачено " +
+                  c.paid +
+                  " из 40 · На проверке " +
+                  c.waiting +
+                  "</p>" +
+                  (!c.closed && c.vipUntil > now()
+                    ? btn("stop:" + c.id, "Снять баннер", "soft")
+                    : "") +
+                  "</article>"
+                );
               const left = (c.qty - c.paid - (c.waiting || 0)) * c.price;
               return (
                 "<article><b>" +
@@ -1198,7 +1556,7 @@
       if (page === "profile")
         view.innerHTML =
           heading +
-          wallet +
+          btn("history", "История баллов", "soft") +
           progressCard() +
           '<article style="margin-top:16px"><b>' +
           esc(tg.initDataUnsafe?.user?.first_name || "Ваш профиль") +
@@ -1363,7 +1721,7 @@
                   "</b><small>" +
                   names[t.kind || "sub"] +
                   (t.own
-                    ? '</small><small>За своё задание баллы не начисляются</small></span></button>'
+                    ? "</small><small>За своё задание баллы не начисляются</small></span></button>"
                     : (t.started && t.id ? " · Продолжить" : "") +
                       '</small></span><span class="badge">+' +
                       amount(t.price) +
@@ -1493,6 +1851,31 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "vip") return vipForm();
+      if (key === "prevVip" || key === "nextVip")
+        return drawDeck(key === "prevVip" ? -1 : 1);
+      if (key === "pauseVip") {
+        paused = !paused;
+        return drawDeck();
+      }
+      if (key === "visit") {
+        const b = state.banners.find((x) => x.id === id);
+        if (b) return tg.openTelegramLink("https://t.me/" + b.handle);
+        return;
+      }
+      if (key === "postVip") {
+        await api("vip", {
+          ...Object.fromEntries(new FormData(form)),
+          theme: Number(form.elements.theme.value),
+          nonce: form.dataset.nonce,
+        });
+        page = "tasks";
+        position = 0;
+        completed = false;
+        render();
+        modal.close();
+        return;
+      }
       if (key === "audience") {
         await api("audience", { channel: value });
         const x = state.audience;
@@ -1638,7 +2021,7 @@
       }
       if (key === "buy")
         return show(
-          "Купить баллы",
+          "Пополнение пока недоступно",
           "<p>Оплата пока не подключена. Сейчас баллы можно заработать за задания.</p>" +
             btn("available", "К заданиям"),
         );
@@ -1871,9 +2254,12 @@
                   "<p>" +
                   esc(c.title) +
                   " · −" +
-                  c.price * (c.closed ? c.paid + (c.waiting || 0) : c.qty) +
+                  c.price *
+                    (c.closed && !c.vipUntil
+                      ? c.paid + (c.waiting || 0)
+                      : c.qty) +
                   " Б " +
-                  (active(c) ? "(с резервом)" : "") +
+                  (c.vipUntil ? "(VIP)" : active(c) ? "(с резервом)" : "") +
                   "</p>",
               )
               .join(""),
@@ -2001,6 +2387,13 @@
         modal.close();
         return;
       }
+      if (key === "stop" && state.campaigns.find((c) => c.id === id)?.vipUntil)
+        return show(
+          "Снять VIP-баннер?",
+          "<p>Показ прекратится. 1 000 Б за размещение не возвращаются. Участники смогут получить остаток за уже принятые заявки.</p>" +
+            btn("confirm:" + id, "Снять без возврата") +
+            btn("close", "Отмена", "soft"),
+        );
       if (key === "stop")
         return show(
           "Остановить задание?",

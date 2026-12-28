@@ -267,7 +267,17 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
       );
     }
     guard(user);
-    if (id) guard(c.owner);
+    if (id) {
+      guard(c.owner);
+      check(
+        !one(
+          "SELECT 1 FROM vip WHERE campaign=? AND expires<=?",
+          id,
+          Date.now(),
+        ),
+        "Срок VIP-размещения истёк.",
+      );
+    }
     if (path === "/start") {
       if (
         id &&

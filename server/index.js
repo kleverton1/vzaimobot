@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS onboarding(user INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, owner INTEGER, title TEXT, handle TEXT);
 CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, owner INTEGER, channel TEXT, price INTEGER, qty INTEGER, paid INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, nonce TEXT, UNIQUE(owner,nonce));
 CREATE UNIQUE INDEX IF NOT EXISTS active_channel ON campaigns(channel) WHERE closed=0 AND paid<qty;
+CREATE TABLE IF NOT EXISTS vip(campaign INTEGER PRIMARY KEY, expires INTEGER NOT NULL, theme INTEGER NOT NULL, offer TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS vip_expiry ON vip(expires);
 CREATE TABLE IF NOT EXISTS boosts(id INTEGER PRIMARY KEY,campaign INTEGER,owner INTEGER,cost INTEGER,expires INTEGER,nonce TEXT,UNIQUE(owner,nonce));
 CREATE INDEX IF NOT EXISTS boosts_campaign ON boosts(campaign,expires);
 CREATE TABLE IF NOT EXISTS starts(user INTEGER, campaign INTEGER, PRIMARY KEY(user,campaign));
@@ -98,7 +100,7 @@ function balance(user) {
     user,
   ).n;
   const reserved = one(
-    "SELECT coalesce(sum(price * CASE WHEN closed THEN paid+(SELECT count(*) FROM holds WHERE campaign=campaigns.id AND status='pending') ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
+    "SELECT coalesce(sum(price * CASE WHEN closed AND NOT EXISTS(SELECT 1 FROM vip WHERE campaign=campaigns.id) THEN paid+(SELECT count(*) FROM holds WHERE campaign=campaigns.id AND status='pending') ELSE qty END),0) AS n FROM campaigns WHERE owner=?",
     user,
   ).n;
   const fees = one(
@@ -284,7 +286,8 @@ async function moderation(path, user, d) {
         "Жалоба уже рассматривается.",
       );
       channel = info.channel;
-      title = info.title;
+      const ad = one("SELECT offer FROM vip WHERE campaign=?", task);
+      title = info.title + (ad ? " · VIP · " + ad.offer : "");
     }
     run(
       "INSERT INTO tickets(user,task,channel,title,reason,body,created) VALUES(?,?,?,?,?,?,?)",
@@ -398,7 +401,30 @@ async function moderation(path, user, d) {
   return {};
 }
 
+let nextExpiry = 0;
+function expireVip() {
+  const stamp = Date.now();
+  if (stamp < nextExpiry) return;
+  run(
+    "UPDATE campaigns SET closed=1 WHERE closed=0 AND id IN (SELECT campaign FROM vip WHERE expires<=?)",
+    stamp,
+  );
+  nextExpiry =
+    one("SELECT min(expires) stamp FROM vip WHERE expires>?", stamp).stamp ??
+    Infinity;
+}
 function snapshot(user) {
+  expireVip();
+  const banners = all(
+    `SELECT c.id,c.owner=? AS own,c.channel,c.price,h.title,h.handle,s.kind,v.theme,v.offer,v.expires,
+  c.qty-c.paid-(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS remaining
+  FROM vip v JOIN campaigns c ON c.id=v.campaign JOIN channels h ON h.id=c.channel JOIN specs s ON s.campaign=c.id
+  JOIN reviews r ON r.channel=c.channel JOIN people p ON p.user=c.owner
+  WHERE v.expires>? AND c.closed=0 AND r.status='approved' AND p.blocked IS NULL ORDER BY v.expires DESC`,
+    user,
+    Date.now(),
+  );
+
   const history = all(
     "SELECT a.channel,a.points,coalesce(h.title,(SELECT title FROM holds WHERE target=a.channel AND user=a.user)) AS title FROM awards a LEFT JOIN channels h ON h.id=a.channel WHERE a.user=?",
     user,
@@ -408,7 +434,7 @@ function snapshot(user) {
     user,
   );
   const campaigns = all(
-    "SELECT c.*, h.title, s.kind,r.status AS review,(SELECT max(expires) FROM boosts WHERE campaign=c.id) boostedUntil,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel JOIN reviews r ON r.channel=h.id WHERE c.owner=? ORDER BY c.id DESC",
+    "SELECT c.*, (SELECT expires FROM vip WHERE campaign=c.id) vipUntil, h.title, s.kind,r.status AS review,(SELECT max(expires) FROM boosts WHERE campaign=c.id) boostedUntil,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel JOIN reviews r ON r.channel=h.id WHERE c.owner=? ORDER BY c.id DESC",
     user,
   );
   const tasks = all(
@@ -469,6 +495,7 @@ function snapshot(user) {
     history,
     channels,
     campaigns,
+    banners,
     tasks,
   };
 }
@@ -665,6 +692,7 @@ async function register(id, user) {
 }
 async function action(path, user, data) {
   seed ??= await telegram("getChat");
+  expireVip();
   const id = data.id ?? 0;
   social.join(user);
   if (!["/state", "/ticket", "/stop", "/notices", "/admin"].includes(path))
@@ -726,8 +754,24 @@ async function action(path, user, data) {
     );
     await register("@" + handle, user);
   }
-  if (path === "/publish") {
-    const { channel, price, qty, nonce } = data;
+  if (path === "/publish" || path === "/vip") {
+    const premium = path === "/vip";
+    const { channel, nonce, theme, offer } = data;
+    const price = premium ? 25 : data.price,
+      qty = premium ? 40 : data.qty;
+    if (premium)
+      requireThat(
+        Number.isInteger(theme) &&
+          theme >= 0 &&
+          theme < 3 &&
+          typeof offer === "string" &&
+          offer.trim().length >= 3 &&
+          offer.length <= 65 &&
+          /^[\p{L}\p{N} ,.!?«»—–+%:-]+$/u.test(offer) &&
+          !forbidden({ title: offer }) &&
+          !/\w+\.[a-z]{2}|[а-я]+\.рф/i.test(offer),
+        "Введите текст от 3 до 65 символов без ссылок, спецсимволов и запрещённых тем.",
+      );
     requireThat(
       [price, qty].every(
         (v) => Number.isSafeInteger(v) && v > 0 && v <= 10000,
@@ -742,12 +786,28 @@ async function action(path, user, data) {
     );
     const chat = await verify(channel, user);
     const spec = await checks.spec(chat, data);
+    expireVip();
+    social.guard(user);
     enforce(chat);
     transaction(() => {
       if (
         one("SELECT id FROM campaigns WHERE owner=? AND nonce=?", user, nonce)
       )
         return;
+      if (premium) {
+        const slots = all(
+          "SELECT c.owner FROM vip v JOIN campaigns c ON c.id=v.campaign WHERE c.closed=0 AND v.expires>?",
+          Date.now(),
+        );
+        requireThat(
+          slots.length < 5,
+          "Все пять мест заняты. Баллы не списаны.",
+        );
+        requireThat(
+          !slots.some((x) => x.owner === user),
+          "У вас уже есть VIP-баннер.",
+        );
+      }
       requireThat(
         !one("SELECT id FROM campaigns WHERE channel=? AND " + active, channel),
         "У канала уже есть активное задание.",
@@ -762,7 +822,7 @@ async function action(path, user, data) {
         chat.username,
         channel,
       );
-      run(
+      const placement = run(
         "INSERT INTO campaigns(owner,channel,price,qty,nonce) VALUES(?,?,?,?,?)",
         user,
         channel,
@@ -770,7 +830,22 @@ async function action(path, user, data) {
         qty,
         nonce,
       );
-      run("INSERT INTO specs VALUES(last_insert_rowid(),?,?,?,?,?)", ...spec);
+      run(
+        "INSERT INTO specs VALUES(?,?,?,?,?,?)",
+        placement.lastInsertRowid,
+        ...spec,
+      );
+      if (premium) {
+        const expires = Date.now() + 86400000;
+        nextExpiry = Math.min(nextExpiry, expires);
+        run(
+          "INSERT INTO vip VALUES(?,?,?,?)",
+          placement.lastInsertRowid,
+          expires,
+          theme,
+          offer.trim(),
+        );
+      }
     });
   }
   if (path === "/boost") {
@@ -781,7 +856,7 @@ async function action(path, user, data) {
       "Некорректный запрос.",
     );
     const campaign = one(
-      "SELECT channel FROM campaigns WHERE id=? AND owner=?",
+      "SELECT channel FROM campaigns WHERE id=? AND owner=? AND NOT EXISTS(SELECT 1 FROM vip WHERE campaign=campaigns.id)",
       id,
       user,
     );
@@ -822,7 +897,7 @@ async function action(path, user, data) {
   if (path === "/stop") {
     requireThat(
       run(
-        "UPDATE campaigns SET closed=1 WHERE id=? AND owner=? AND " + active,
+        "UPDATE campaigns SET closed=1 WHERE id=? AND owner=? AND closed=0 AND (paid<qty OR EXISTS(SELECT 1 FROM vip WHERE campaign=campaigns.id))",
         id,
         user,
       ).changes,
@@ -912,6 +987,7 @@ export const server = createServer(async (req, res) => {
         "/picker",
         "/channels",
         "/publish",
+        "/vip",
         "/start",
         "/boost",
         "/stop",
