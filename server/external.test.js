@@ -33,6 +33,7 @@ test("reject lookalikes, credentials, redirects, ambiguous identifiers and scree
     assert.equal(previewExternal(v), null);
 });
 import { DatabaseSync } from "node:sqlite";
+import { forbidden } from "./content.js";
 import { external } from "./external.js";
 function setup(t, initial = 20) {
   const db = new DatabaseSync(":memory:");
@@ -52,7 +53,7 @@ function setup(t, initial = 20) {
       check: (x, m) => assert.ok(x, m),
       balance: (u) => initial + app.delta(u),
       guard: () => {},
-      forbidden: () => false,
+      forbidden,
       transaction: (fn) => {
         db.exec("BEGIN");
         try {
@@ -181,10 +182,10 @@ test("paid links validate targets and charge once per placement", (t) => {
         }),
       );
       a.share(1, d);
-      assert.equal(a.feed(2).length, 0);
+      assert.equal(a.feed(2).length, 1);
       const id = a.feed(1)[0].id;
       assert.throws(() => a.share(2, { op: "remove", id }));
-      a.reviewShares({ share: { id, approve: true } });
+      assert.throws(() => a.reviewShares({ share: { id, approve: true } }));
       assert.equal(a.feed(2).length, 1);
       spent += 10;
       assert.equal(a.delta(1), -spent);
@@ -193,7 +194,7 @@ test("paid links validate targets and charge once per placement", (t) => {
     }
   }
 });
-test("reserve on submit, refund before approval only and reject stale free clients", (t) => {
+test("automatic publication, manual takedown and no charge on rejected content", (t) => {
   const a = setup(t, 10);
   const d = {
     op: "add",
@@ -205,6 +206,8 @@ test("reserve on submit, refund before approval only and reject stale free clien
     title: "Пример",
   };
   assert.throws(() => a.share(1, { ...d, cost: 0 }));
+  assert.throws(() => a.share(1, { ...d, title: "Кaзин0" }));
+  assert.equal(a.delta(1), 0);
   a.share(1, d);
   a.share(1, d);
   assert.equal(a.delta(1), -10);
@@ -215,14 +218,41 @@ test("reserve on submit, refund before approval only and reject stale free clien
       url: job.url.replace("ABCD123", "ZZZZ123"),
     }),
   );
-  a.share(1, { op: "remove", id: 1 });
-  assert.equal(a.delta(1), 0);
-  a.share(1, { ...d, nonce: "test-003" });
-  a.reviewShares({ share: { id: 2, approve: false } });
-  assert.equal(a.delta(1), 0);
-  a.share(1, { ...d, nonce: "test-004" });
-  a.reviewShares({ share: { id: 3, approve: true } });
-  a.share(1, { op: "remove", id: 3 });
+  a.reviewShares({ share: { id: 1, approve: false } });
+  assert.equal(a.reviewShares({}).length, 0);
   assert.equal(a.delta(1), -10);
   assert.equal(a.charges(1).length, 1);
+});
+test("channel metadata, pinned posts, captions and hidden links", () => {
+  for (const title of [
+    "Кaзин0",
+    "Ставки",
+    "С Т А В К И",
+    "1xBet",
+    "П0рн0",
+    "и-н-т-и-м",
+    "эротика",
+    "б​укмекер",
+    "onlyfans",
+    "18 +",
+    "🔞",
+    "казинo",
+    "беттинг",
+    "секс чат",
+  ])
+    assert.ok(forbidden({ title }), title);
+  for (const title of [
+    "Доставка еды",
+    "Выставки Москвы",
+    "Афиша 18 июня",
+    "Путешествия",
+    "Stels Fight",
+    "Подставки для книг",
+  ])
+    assert.ok(!forbidden({ title }), title);
+  assert.ok(
+    forbidden({
+      pinned_message: { entities: [{ url: "https://example.com/casino" }] },
+    }),
+  );
 });

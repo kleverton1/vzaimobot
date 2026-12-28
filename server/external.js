@@ -412,13 +412,14 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         "Недостаточно баллов. Для размещения нужно 10 Б.",
       );
       const row = run(
-        "INSERT INTO shares(owner,net,kind,url,title,created) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO shares(owner,net,kind,url,title,created,status,expires) VALUES(?,?,?,?,?,?,'open',?)",
         u,
         d.net,
         d.kind,
         link.canonical,
         title,
         Date.now(),
+        Date.now() + 24 * hour,
       );
       run(
         "INSERT INTO shareFees VALUES(?,?,?,10)",
@@ -463,6 +464,21 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     return all(
       "SELECT * FROM shares WHERE status='review' OR (status='open' AND expires>?) ORDER BY status='review' DESC,id DESC",
       Date.now(),
+    );
+  }
+  for (const item of all("SELECT * FROM shares WHERE status='review'")) {
+    const safe =
+      !forbidden({ title: item.title, username: item.url }) &&
+      previewExternal(item.url) &&
+      !one(
+        "SELECT 1 FROM people WHERE user=? AND blocked IS NOT NULL",
+        item.owner,
+      );
+    run(
+      "UPDATE shares SET status=?,expires=? WHERE id=?",
+      safe ? "open" : "rejected",
+      safe ? Date.now() + 24 * hour : null,
+      item.id,
     );
   }
   return { delta, list, handle, moderate, share, feed, reviewShares, charges };

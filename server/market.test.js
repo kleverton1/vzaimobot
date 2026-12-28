@@ -14,7 +14,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     DB_PATH: pathJoin(dir, "test.db"),
     PORT: "0",
   });
-  const { server, deliverModerator } = await import("./index.js");
+  const { server, deliverModerator, processQueue } = await import("./index.js");
   t.after(() => server.close());
   const request = fetch;
   const mail = [];
@@ -129,7 +129,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     ),
   );
   assert.ok((await call(2, "admin")).message);
-  assert.equal((await call(5, "admin")).queue[0].status, "pending");
+  assert.equal((await call(5, "admin")).queue[0].status, "approved");
   const campaign = { price: 3, qty: 3, channel: "-2", nonce: "test-0001" };
   assert.ok((await call(1, "publish", campaign)).message);
   const starter = await call(1, "check-subscription");
@@ -138,34 +138,12 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     (await call(1, "collect", { id: starter.reports[0].id })).balance,
     10,
   );
-  assert.ok((await call(1, "publish", campaign)).message);
-  async function press(data, user = 5) {
-    await event({
-      callback_query: {
-        id: "example",
-        from: { id: user },
-        message: {
-          chat: { id: user, type: "private" },
-          message_id: 1,
-          text: "Test",
-        },
-        data,
-      },
-    });
-  }
   await deliverModerator();
-  await deliverModerator();
-  assert.equal(mail.length, 1);
-  assert.equal(mail[0].chat_id, 5);
-  const buttons = mail[0].reply_markup.inline_keyboard[1];
-  await press(buttons[0].callback_data, 2);
-  assert.equal((await call(5, "admin")).queue[0].status, "pending");
-  await press(buttons[0].callback_data);
-  await press(buttons[1].callback_data);
-  assert.equal((await call(5, "admin")).queue[0].status, "approved");
+  assert.equal(mail.length, 0);
   assert.equal((await call(1, "publish", campaign)).balance, 1);
   await call(2, "ticket", { task: 1, body: "test" });
   await deliverModerator();
+  assert.equal(mail.at(-1).chat_id, 5);
   assert.match(mail.at(-1).text, /Жалоба/);
   assert.match(
     mail.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,
@@ -310,19 +288,12 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       .get(winner.user, "-2"),
   );
   t.after(() => fixture.close());
+  fixture.exec("UPDATE reviews SET status='pending' WHERE channel='-2'");
+  await processQueue();
+  assert.equal((await call(5, "admin")).queue[0].status, "approved");
   await call(2, "ticket", { body: "help" });
   await deliverModerator();
   assert.match(mail.at(-1).text, /Обращение.*[\s\S]*help/);
-  fixture.exec(
-    "INSERT INTO shares(id,owner,net,kind,title,url) VALUES(88,1,'threads','like','Test','https://threads.net/@example')",
-  );
-  await deliverModerator();
-  assert.match(mail.at(-1).text, /Размещение/);
-  await press(mail.at(-1).reply_markup.inline_keyboard[1][1].callback_data);
-  assert.equal(
-    fixture.prepare("SELECT status FROM shares WHERE id=88").get().status,
-    "rejected",
-  );
   fixture.exec("INSERT INTO awards VALUES(1,'boost-test',10)");
   const boost = { id: 5, cost: 10, nonce: "rise-0001" };
   assert.ok((await call(2, "boost", boost)).message);
@@ -463,4 +434,12 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.ok(
     (await call(1, "extend", { ...extension, nonce: "extension-003" })).message,
   );
+  await event({
+    edited_channel_post: {
+      chat: { id: -2, type: "channel" },
+      caption: "к.а.з.и.н.о",
+    },
+  });
+  assert.equal((await call(5, "admin")).queue[0].status, "blocked");
+  assert.ok((await call(1, "channels", channel)).message);
 });

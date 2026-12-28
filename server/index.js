@@ -1,3 +1,4 @@
+import { forbidden } from "./content.js";
 import { external } from "./external.js";
 import { growth } from "./growth.js";
 import { community } from "./community.js";
@@ -189,16 +190,6 @@ export async function loadOwner() {
       : undefined;
   console.log("Moderator identified:", Number.isSafeInteger(panelOwner));
 }
-function forbidden(chat) {
-  const raw = [chat.title, chat.username, chat.description]
-    .join(" ")
-    .normalize("NFKC")
-    .toLowerCase();
-  const flat = raw.replace(/[^\p{L}\d+]/gu, "");
-  return /18\s*\+|🔞|🎰|казино|букмекер|азартн|ставки на спорт|ставки на матч|слот машин|покер|рулетк|порно|эротик|интим услуг|секс чат|casino|gambling|betting|sportsbook|porn|xxx|nsfw|onlyfans|adult content|1xbet|1хбет|фрибет|вулкан слот|джекпот|jackpot|pinupbet|bet365|ставкинаспорт|стриптиз|хентай|sexchat|nudes/.test(
-    raw + " " + flat,
-  );
-}
 const rules = "Каналы об азартных играх и с контентом 18+ запрещены.";
 function review(chat, status) {
   const id = String(chat.id);
@@ -236,11 +227,11 @@ function enforce(chat) {
       row.handle !== chat.username ||
       row.description !== (chat.description || ""))
   ) {
-    review(chat, forbidden(chat) ? "blocked" : "pending");
-    throw Object.assign(
-      Error("Данные канала изменились. Задание приостановлено."),
-      { public: true },
-    );
+    if (!forbidden(chat)) return review(chat, "approved");
+    review(chat, "blocked");
+    throw Object.assign(Error("Канал заблокирован автоматической проверкой."), {
+      public: true,
+    });
   }
   requireThat(row?.status === "approved", "Канал ещё не одобрен.");
 }
@@ -428,7 +419,7 @@ async function moderation(path, user, d, mailId) {
           chat.title !== c.title ||
           (chat.description || "") !== r.description
         ) {
-          review(chat, "pending");
+          review(chat, r.status === "blocked" ? "blocked" : "pending");
           requireThat(
             false,
             "Данные изменились. Обновите список и проверьте канал заново.",
@@ -597,7 +588,7 @@ export async function deliverModerator() {
   mailing = true;
   try {
     const row = one(
-      "SELECT * FROM moderator_mail WHERE sent=0 AND retry<=? ORDER BY id LIMIT 1",
+      "SELECT * FROM moderator_mail WHERE kind='ticket' AND sent=0 AND retry<=? ORDER BY id LIMIT 1",
       Date.now(),
     );
     if (
@@ -728,6 +719,8 @@ async function configure() {
       "my_chat_member",
       "pre_checkout_query",
       "callback_query",
+      "channel_post",
+      "edited_channel_post",
     ],
   });
   const current = await telegram("getWebhookInfo");
@@ -877,11 +870,13 @@ async function avatar(id, res) {
 async function register(id, user) {
   const chat = await verify(id, user);
   const key = String(chat.id);
-  requireThat(!forbidden(chat), rules);
   const prior = one("SELECT * FROM reviews WHERE channel=?", key);
-  requireThat(prior?.status !== "blocked", "Канал заблокирован модератором.");
+  requireThat(
+    prior?.status !== "blocked",
+    "Канал заблокирован. Если это ошибка, обратитесь в поддержку.",
+  );
   const existing = one("SELECT * FROM channels WHERE id=?", key);
-  if (prior?.status === "approved") enforce(chat);
+  requireThat(!forbidden(chat), rules);
   requireThat(
     !existing || existing.owner === user,
     "Канал уже добавлен другим администратором.",
@@ -893,16 +888,35 @@ async function register(id, user) {
     chat.title,
     chat.username,
   );
-  if (
-    prior?.status === "pending" &&
-    existing?.title === chat.title &&
-    existing.handle === chat.username &&
-    prior.description === (chat.description || "")
-  )
-    return chat;
-  if (prior?.status !== "approved") review(chat, "pending");
-  else enforce(chat);
+  review(chat, "approved");
   return chat;
+}
+// Recheck older submissions against live Telegram data before releasing them.
+const retryChannels = new Map();
+export async function processQueue() {
+  if (!seed) return;
+  const row = all(
+    `SELECT h.*,r.status FROM channels h JOIN reviews r ON r.channel=h.id
+     WHERE r.status='pending' OR (r.status='approved' AND EXISTS
+       (SELECT 1 FROM campaigns c WHERE c.channel=h.id AND c.closed=0 AND c.paid<c.qty))
+     ORDER BY r.status='pending' DESC`,
+  ).find((c) => (retryChannels.get(c.id) || 0) < Date.now());
+  if (!row) return;
+  retryChannels.set(
+    row.id,
+    Date.now() + (row.status === "pending" ? 300000 : 1800000),
+  );
+  const chat = await verify(row.id, row.owner);
+  if (
+    row.status === "pending" &&
+    one("SELECT 1 FROM reviews WHERE channel=? AND status='pending'", row.id)
+  )
+    review(chat, forbidden(chat) ? "blocked" : "approved");
+  else if (
+    row.status === "approved" &&
+    one("SELECT 1 FROM reviews WHERE channel=? AND status='approved'", row.id)
+  )
+    enforce(chat);
 }
 async function action(path, user, data) {
   seed ??= await telegram("getChat");
@@ -1272,6 +1286,15 @@ export const server = createServer(async (req, res) => {
         if (raw.length > 65536) return send({}, 413);
       }
       const update = JSON.parse(raw);
+      const post = update.channel_post ?? update.edited_channel_post;
+      if (post && post.chat?.type === "channel") {
+        const c = one(
+          "SELECT h.* FROM channels h JOIN reviews r ON r.channel=h.id WHERE h.id=? AND r.status='approved'",
+          String(post.chat.id),
+        );
+        if (c && forbidden({ ...post.chat, pinned_message: post }))
+          review({ ...c, username: c.handle }, "blocked");
+      }
       if (update.callback_query) {
         await moderatorClick(update.callback_query);
         return send({ ok: true });
@@ -1374,6 +1397,11 @@ if (!demo && PORT !== "0") {
         console.warn("Moderator delivery delayed"),
       ),
     5000,
+  ).unref();
+  setInterval(
+    () =>
+      processQueue().catch(() => console.warn("Channel verification deferred")),
+    15000,
   ).unref();
   loadOwner().catch(() => console.warn("Moderator unavailable"));
   if (PORT !== "0")
