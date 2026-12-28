@@ -45,26 +45,6 @@ function fixture(t) {
   }
   return { g, run };
 }
-test("exchange checks both audience thresholds, ownership, consent and moderation", (t) => {
-  const { g, run } = fixture(t);
-  const list = { op: "list", topic: 4, minimum: 200, channel: "-1" };
-  assert.throws(() => g.exchange(2, list, 300));
-  g.exchange(1, list, 300);
-  g.exchange(2, { ...list, channel: "-2" }, 150);
-  const send = { op: "send", channel: "-1", target: "-2" };
-  assert.throws(() => g.exchange(1, send));
-  g.exchange(2, { ...list, channel: "-2" }, 250);
-  g.exchange(1, send);
-  assert.throws(() => g.exchange(1, send));
-  assert.equal(g.board(3).matches.length, 0);
-  const decision = { op: "accept", id: g.board(2).matches[0].id };
-  assert.throws(() => g.exchange(1, decision));
-  g.exchange(2, decision);
-  assert.equal(g.board(1).matches[0].status, "accept");
-  assert.throws(() => g.exchange(2, decision));
-  run("UPDATE reviews SET status='blocked' WHERE channel='-2'");
-  assert.equal(g.board(1).offers.length, 1);
-});
 test("daily rewards are capped, paid once, and channel of the day rotates on UTC days", (t) => {
   const { g, run } = fixture(t);
   let now = 20000 * day;

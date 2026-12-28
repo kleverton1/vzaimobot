@@ -1142,15 +1142,9 @@
     };
     let category = 0;
     function toolsRow() {
-      const g = state.growth;
       return (
         '<div class="quick">' +
         btn("calc", "Калькулятор", "chip") +
-        btn(
-          "exchange",
-          "Взаимопиар" + (g.inbox ? " · " + g.inbox : ""),
-          "chip",
-        ) +
         btn("interests", "Интересы", "chip") +
         "</div>"
       );
@@ -1215,93 +1209,6 @@
       f.oninput();
     }
     let plan = null;
-    function exchange() {
-      const { offers, matches } = state.board,
-        mine = offers.filter((x) => x.own),
-        channels = state.channels.filter((x) => x.status === "approved");
-      const options = (arr) =>
-        arr
-          .map(
-            (x) =>
-              '<option value="' + esc(x.id) + '">' + esc(x.title) + "</option>",
-          )
-          .join("");
-      const rows = offers
-        .map((x) => {
-          const candidates = mine.filter(
-            (a) =>
-              a.size >= x.minimum &&
-              x.size >= a.minimum &&
-              !matches.some(
-                (m) =>
-                  (m.src === a.id && m.dst === x.id) ||
-                  (m.dst === a.id && m.src === x.id),
-              ),
-          );
-          return (
-            "<article><b>" +
-            esc(x.title) +
-            "</b><p>" +
-            topics[x.topic] +
-            " · " +
-            x.size +
-            " подписчиков<br>Ищет канал от " +
-            x.minimum +
-            "</p>" +
-            btn("peek:" + x.id, "@" + esc(x.handle), "soft") +
-            (x.own
-              ? btn("hide:" + x.id, "Снять анкету", "soft")
-              : candidates.length
-                ? '<form data-form="propose:' +
-                  x.id +
-                  '"><label>Предложить обмен от<select name="channel">' +
-                  options(candidates) +
-                  '</select></label><button class="primary">Предложить обмен</button></form>'
-                : "<p>Нет подходящей свободной анкеты.</p>") +
-            "</article>"
-          );
-        })
-        .join("");
-      show(
-        "Биржа взаимопиара",
-        "<p>Бесплатный обмен постами. Анкета видна 30 дней. Размер аудитории проверяем при публикации. Для связи укажите контакт в описании своего канала.</p>" +
-          (channels.length
-            ? '<details><summary>Разместить или обновить анкету</summary><form data-form="offer"><label>Канал<select name="channel">' +
-              options(channels) +
-              "</select></label>" +
-              topicSelect +
-              '<label>Минимум подписчиков у партнёра<input name="minimum" type="number" min="0" max="100000000" value="0" required></label><button class="primary">Опубликовать бесплатно</button></form></details>'
-            : btn("channels", "Подключить канал")) +
-          matches
-            .map(
-              (m) =>
-                "<article><small>" +
-                (m.sent ? "Исходящее" : "Входящее") +
-                "</small><br><b>" +
-                esc(m.sender) +
-                " → " +
-                esc(m.receiver) +
-                "</b><p>" +
-                {
-                  accept: "Принято. Свяжитесь по контактам канала.",
-                  decline: "Отклонено",
-                  pending: "Ожидает ответа",
-                }[m.status] +
-                "</p>" +
-                btn("partner:" + m.id, "Открыть канал партнёра", "soft") +
-                (!m.sent && m.status === "pending"
-                  ? btn("accept:" + m.id, "Принять") +
-                    btn("decline:" + m.id, "Отклонить", "soft")
-                  : "") +
-                "</article>",
-            )
-            .join("") +
-          "<h3>Анкеты · " +
-          offers.length +
-          "</h3>" +
-          (rows || "<p>Анкет пока нет. Разместите первую.</p>"),
-      );
-    }
     function chart(c, v) {
       const a = c.analytics;
       const percent = (x, n) => (n ? Math.round((100 * x) / n) + "%" : "—");
@@ -2721,41 +2628,6 @@
           topics: new FormData(form).getAll("topics").map(Number),
         });
         modal.close();
-        return;
-      }
-      if (key === "peek" || key === "partner") {
-        const m = state.board.matches.find((m) => m.id === id);
-        const handle =
-          key === "peek"
-            ? state.board.offers.find((x) => x.id === value).handle
-            : m.sent
-              ? m.second
-              : m.first;
-        return tg.openTelegramLink("https://t.me/" + handle);
-      }
-      if (
-        ["exchange", "offer", "propose", "hide", "accept", "decline"].includes(
-          key,
-        )
-      ) {
-        const data =
-          key === "offer"
-            ? {
-                op: "list",
-                channel: form.elements.channel.value,
-                topic: Number(form.elements.topic.value),
-                minimum: Number(form.elements.minimum.value),
-              }
-            : key === "propose"
-              ? {
-                  op: "send",
-                  target: value,
-                  channel: form.elements.channel.value,
-                }
-              : { op: key, channel: value, id };
-        await api("exchange", data);
-        exchange();
-        modal.scrollTop = 0;
         return;
       }
 

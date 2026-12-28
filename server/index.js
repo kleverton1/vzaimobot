@@ -771,26 +771,6 @@ async function action(path, user, data) {
   const panel = await moderation(path, user, data);
   if (path === "/external") outside.handle(user, data, user === panelOwner);
   if (path === "/interests") grow.target(user, data);
-  if (path === "/exchange") {
-    let size;
-    if (data.op === "list" || data.op === "send") {
-      requireThat(
-        one(
-          "SELECT id FROM channels WHERE owner=? AND id=?",
-          user,
-          data.channel,
-        ),
-        "Выберите свой канал.",
-      );
-      const chat = await verify(data.channel, user);
-      enforce(chat);
-      if (data.op === "list")
-        size = await telegram("getChatMemberCount", { chat_id: data.channel });
-    }
-    social.guard(user);
-    grow.exchange(user, data, size);
-    panel.board = grow.board(user);
-  }
   if (path === "/audience") {
     requireThat(
       one("SELECT id FROM channels WHERE owner=? AND id=?", user, data.channel),
@@ -1083,7 +1063,6 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
-        "/exchange",
         "/reach",
         "/interests",
         "/external",

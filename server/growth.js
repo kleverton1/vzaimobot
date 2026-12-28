@@ -20,124 +20,11 @@ CREATE TRIGGER IF NOT EXISTS activity_left AFTER INSERT ON exits BEGIN
 END;
 CREATE TABLE IF NOT EXISTS prizes(user INTEGER,reason TEXT,points INTEGER,stamp INTEGER,PRIMARY KEY(user,reason));
 CREATE INDEX IF NOT EXISTS prize_day ON prizes(stamp);
-CREATE TABLE IF NOT EXISTS showcase(channel TEXT PRIMARY KEY,topic INTEGER,minimum INTEGER,size INTEGER,stamp INTEGER);
-CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY,src TEXT,dst TEXT,status TEXT,stamp INTEGER,UNIQUE(src,dst));
 CREATE TABLE IF NOT EXISTS champion(stamp INTEGER PRIMARY KEY,channel TEXT);
 `);
   const midnight = () => Math.floor(Date.now() / day) * day;
   const topic = (x) => Number.isSafeInteger(x) && x >= 0 && x <= 9;
   const approved = `SELECT h.* FROM channels h JOIN reviews r ON r.channel=h.id JOIN people p ON p.user=h.owner WHERE r.status='approved' AND p.blocked IS NULL`;
-  const listings = `SELECT a.*,s.topic,s.size,s.minimum FROM (${approved}) a JOIN showcase s ON s.channel=a.id WHERE s.stamp>app_ms()-30*86400000`;
-  function board(user) {
-    const offers = all(
-      `SELECT id,title,handle,topic,minimum,size,owner=? AS own FROM (${listings}) ORDER BY own DESC,size DESC`,
-      user,
-    );
-    const matches = all(
-      `SELECT m.id,m.src,m.dst,m.status,a.title AS sender,b.title AS receiver,a.owner=? AS sent,a.handle AS first,b.handle AS second FROM matches m JOIN (${approved}) a ON a.id=m.src JOIN (${approved}) b ON b.id=m.dst WHERE a.owner=? OR b.owner=? ORDER BY m.id DESC LIMIT 100`,
-      user,
-      user,
-      user,
-    );
-    return { offers, matches };
-  }
-  function exchange(u, d, size) {
-    const { channel, op } = d;
-    if (op === "exchange") return;
-    const owned =
-      channel &&
-      one("SELECT id FROM channels WHERE owner=? AND id=?", u, channel);
-    if (op === "hide" || op === "list") {
-      check(owned, "Выберите свой канал.");
-      if (op === "hide") {
-        run("DELETE FROM showcase WHERE channel=?", channel);
-        run(
-          "DELETE FROM matches WHERE (src=? OR dst=?) AND status='pending'",
-          channel,
-          channel,
-        );
-        return;
-      }
-      check(
-        topic(d.topic) &&
-          Number.isSafeInteger(size) &&
-          size >= 0 &&
-          Number.isInteger(d.minimum) &&
-          d.minimum >= 0 &&
-          d.minimum <= 100000000,
-        "Проверьте параметры.",
-      );
-      run(
-        "INSERT OR REPLACE INTO showcase VALUES(?,?,?,?,?)",
-        channel,
-        d.topic,
-        d.minimum,
-        size,
-        Date.now(),
-      );
-    } else if (op === "send") {
-      check(
-        one(
-          "SELECT count(*) n FROM matches m JOIN channels h ON h.id=m.src WHERE h.owner=? AND m.stamp>?",
-          u,
-          Date.now() - day,
-        ).n < 10,
-        "Не больше 10 предложений за сутки.",
-      );
-      const a = one(
-          "SELECT * FROM (" + listings + ") WHERE id=? AND owner=?",
-          channel,
-          u,
-        ),
-        b = one("SELECT * FROM (" + listings + ") WHERE id=?", d.target);
-      check(
-        a && b && b.owner !== u && a.size >= b.minimum && b.size >= a.minimum,
-        "Проверьте размер аудитории и доступность обеих анкет.",
-      );
-      check(
-        !one(
-          "SELECT 1 FROM matches WHERE (src=? AND dst=?) OR (src=? AND dst=?)",
-          channel,
-          d.target,
-          d.target,
-          channel,
-        ),
-        "Предложение уже оформлено.",
-      );
-      run(
-        "INSERT INTO matches(src,dst,status,stamp) VALUES(?,?,'pending',?)",
-        channel,
-        d.target,
-        Date.now(),
-      );
-      run(
-        "INSERT INTO events(user,body,created) VALUES(?,?,?)",
-        b.owner,
-        "Новое предложение взаимного пиара в разделе «Реклама»",
-        Date.now(),
-      );
-    } else if (op === "accept" || op === "decline") {
-      const m = one(
-        "SELECT m.id,a.owner FROM matches m JOIN (" +
-          listings +
-          ") a ON a.id=m.src JOIN (" +
-          listings +
-          ") b ON b.id=m.dst WHERE m.id=? AND b.owner=? AND m.status='pending'",
-        d.id,
-        u,
-      );
-      check(m, "Предложение недоступно.");
-      run("UPDATE matches SET status=? WHERE id=?", op, m.id);
-      run(
-        "INSERT INTO events(user,body,created) VALUES(?,?,?)",
-        m.owner,
-        op === "accept"
-          ? "Предложение взаимного пиара принято"
-          : "Предложение отклонено",
-        Date.now(),
-      );
-    }
-  }
   function target(u, d) {
     check(
       Array.isArray(d.topics) &&
@@ -290,10 +177,6 @@ CREATE TABLE IF NOT EXISTS champion(stamp INTEGER PRIMARY KEY,channel TEXT);
         start,
       ),
       progress: progress(u),
-      inbox: one(
-        "SELECT count(*) n FROM matches m JOIN channels h ON h.id=m.dst WHERE h.owner=? AND status='pending'",
-        u,
-      ).n,
     };
   }
   function analytics(channel) {
@@ -320,8 +203,6 @@ CREATE TABLE IF NOT EXISTS champion(stamp INTEGER PRIMARY KEY,channel TEXT);
   return {
     summary,
     analytics,
-    board,
-    exchange,
     record,
     target,
     eligible,
