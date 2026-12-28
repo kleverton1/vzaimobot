@@ -143,7 +143,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal((await call(5, "admin")).inbox[0].title, "Test");
   await call(5, "admin", { id: 1, answer: "ok" });
   assert.equal((await call(2, "state")).tickets[0].answer, "ok");
-  const own = (await call(1, "publish", campaign)).tasks;
+  assert.equal((await call(1, "publish", campaign)).balance, 1);
+  offset += day + 1;
+  const own = (await call(1, "state")).tasks;
   assert.deepEqual(
     own.map((t) => [t.id, t.own]),
     [[1, 1]],
@@ -351,8 +353,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   const vipPending = await call(22, "check-subscription", job);
   assert.equal(vipPending.balance, 3);
   offset += day;
-  assert.equal((await call(1, "state")).campaigns[0].extended, 1);
-  offset += day / 2;
+  assert.equal((await call(1, "state")).campaigns[0].extended, 0);
   const expired = await call(1, "state");
   assert.equal(expired.banners.length, 0);
   assert.equal(expired.balance, 2002);

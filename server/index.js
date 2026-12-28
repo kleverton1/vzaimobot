@@ -448,18 +448,6 @@ let nextExpiry = 0;
 function expireVip() {
   const stamp = Date.now();
   if (stamp < nextExpiry) return;
-  for (const v of all(
-    "SELECT v.campaign FROM vip v JOIN targeting t USING(campaign) JOIN campaigns c ON c.id=v.campaign WHERE c.closed=0 AND v.expires<=? AND t.extended=0 AND c.qty=100 AND c.paid+(SELECT count(*) FROM holds h WHERE h.campaign=c.id AND h.status='pending')<50",
-    stamp,
-  )) {
-    transaction(() => {
-      run(
-        "UPDATE vip SET expires=expires+43200000 WHERE campaign=?",
-        v.campaign,
-      );
-      run("UPDATE targeting SET extended=1 WHERE campaign=?", v.campaign);
-    });
-  }
   run(
     "UPDATE campaigns SET closed=1 WHERE closed=0 AND id IN (SELECT campaign FROM vip WHERE expires<=?)",
     stamp,

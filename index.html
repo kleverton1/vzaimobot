@@ -768,12 +768,6 @@
       }
     }
 
-    .quick {
-      display: flex;
-      gap: 5px;
-      margin: 12px 0;
-      flex-wrap: wrap;
-    }
     .chip {
       background: #e8e4ff;
       color: #5033c1;
@@ -1248,14 +1242,6 @@
       300: "Рекомендация на сутки",
     };
     let category = 0;
-    function toolsRow() {
-      return (
-        '<div class="quick">' +
-        btn("calc", "Калькулятор", "chip") +
-        btn("interests", "Интересы", "chip") +
-        "</div>"
-      );
-    }
     function activity() {
       const { stats: s, progress: p } = state.growth;
       return (
@@ -1443,10 +1429,14 @@
               "</option>",
           )
           .join("") +
-        "</select>"
+        '<option value="settings">Настроить интересы…</option></select>'
       );
     }
     document.addEventListener("change", (e) => {
+      if (e.target.id === "category" && e.target.value === "settings") {
+        e.target.value = String(category);
+        return perform("interests");
+      }
       if (e.target.id === "category") category = Number(e.target.value);
       else if (e.target.id === "kindFilter") kindFilter = e.target.value;
       else if (e.target.id === "rewardFilter")
@@ -1784,7 +1774,7 @@
           !state.campaigns.some((x) => x.channel === c.id && active(x)),
       );
       const info =
-        "<p>1 000 Б за 24 часа на главной. До 100 действий по 10 Б включены. Если за сутки оплачено и на проверке суммарно меньше 50 заявок, добавим 12 часов один раз. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p><p>" +
+        "<p>1 000 Б за 24 часа на главной. До 100 действий по 10 Б включены. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p><p>" +
         forecast(1000) +
         "</p>";
       const live = state.banners || [];
@@ -1896,7 +1886,6 @@
                   ". Можно выполнять другие задания.</article>"
                 : "") +
               listing(tasks) +
-              toolsRow() +
               activity());
         drawDeck();
         if (state.community?.blocked)
@@ -1923,7 +1912,6 @@
               c.paid +
               " из " +
               c.qty +
-              (c.extended ? " · Продлено на 12 ч" : "") +
               " · На проверке " +
               c.waiting +
               "</p>" +
@@ -3502,7 +3490,7 @@
             value +
             '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div>' +
             topicSelect +
-            '<label class="tick"><input name="strict" type="checkbox">Только по интересам</label><label id="period">Повторная проверка<select name="days"><option value="1">Через сутки</option><option value="3">Через 3 дня</option><option value="7">Через неделю</option></select></label><p>30% после подтверждения, 70% после повторной проверки. Если проверка не пройдена, место освобождается. Подписки 2–5 Б, остальные действия 1–20 Б.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
+            '<label class="tick"><input name="strict" type="checkbox">Только по интересам</label><p>Задание остаётся в списке, пока не закончится выделенный бюджет или вы сами его не остановите.</p><label id="period">Повторная проверка выполнения<select name="days"><option value="1">Через сутки</option><option value="3">Через 3 дня</option><option value="7">Через неделю</option></select></label><p>30% после подтверждения, 70% после повторной проверки. Если проверка не пройдена, место освобождается. Подписки 2–5 Б, остальные действия 1–20 Б.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
             Math.min(2, Math.floor(state.balance)) +
             '" min="1" max="20" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
         );
