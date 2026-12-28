@@ -809,6 +809,80 @@
       margin: 0 0 10px;
       font-size: 14px;
     }
+    .netbar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+      margin: 6px 0 12px;
+    }
+    .netbar button {
+      font-size: clamp(11px, 3vw, 13px);
+      padding: 4px;
+      gap: 5px;
+      min-height: 38px;
+      background: white;
+      border: 1px solid #e1e2ee;
+      border-radius: 12px;
+    }
+    .netbar [aria-pressed="true"] {
+      border-color: #6947ef;
+      background: #ece8ff;
+      color: #492ac4;
+    }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      color: white;
+      font: 700 14px Arial;
+      background: #6c4df1;
+    }
+    .mark.threads {
+      background: #161521;
+    }
+    .mark.telegram {
+      background: #229ed9;
+    }
+    .mark.instagram {
+      background: linear-gradient(35deg, #fa8c21, #e62d76, #7535dc);
+      font-size: 19px;
+    }
+    .mark.youtube {
+      background: #e92331;
+      font-size: 11px;
+    }
+    .mark.vk {
+      background: #1676eb;
+      font-size: 10px;
+    }
+    .brief button {
+      padding: 0;
+      text-align: left;
+      width: 100%;
+    }
+    .brief b,
+    .brief small {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    .brief .badge {
+      white-space: normal;
+      max-width: 30%;
+      font-size: 12px;
+    }
+    .brief .mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 11px;
+    }
+    #body p,
+    article p {
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
@@ -1797,15 +1871,15 @@
       const add = btn("channels", "＋ Подключить канал");
       if (page === "tasks") {
         view.innerHTML =
-          '<div id="deck" aria-live="off"></div>' +
+          (examples[net] ? "" : '<div id="deck" aria-live="off"></div>') +
           '<div class="row task-heading"><h1>Задания <small>' +
-          tasks.length +
+          ((examples[net] ? 0 : tasks.length) + matching(false).length) +
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
-          toolsRow() +
+          netBar() +
           listing(tasks) +
-          activity();
+          (examples[net] ? "" : toolsRow() + activity());
         drawDeck();
         if (state.community?.blocked)
           view.innerHTML =
@@ -1850,6 +1924,11 @@
         view.innerHTML =
           heading +
           toolsRow() +
+          btn("newExternal", "＋ Задание для другой площадки", "soft") +
+          state.external
+            .filter((b) => b.own)
+            .map(jobRow)
+            .join("") +
           "<article><b>Доступно · " +
           balance +
           " Б</b>" +
@@ -2001,6 +2080,7 @@
         btn("admin", "Обновить", "refresh-tasks") +
         "</div>" +
         adminStats() +
+        reviewQueue() +
         proofPanel() +
         "<h2>Жалобы и обращения</h2>" +
         (inbox
@@ -2047,7 +2127,245 @@
       r.status === "pending" &&
       r.due <= now() &&
       (r.kind !== "comment" || r.tenths > 0);
+    const networks = {
+      all: "Все",
+      telegram: "Telegram",
+      threads: "Threads",
+      instagram: "Instagram",
+      youtube: "YouTube",
+      vk: "ВКонтакте",
+    };
+    const examples = {
+      threads: "https://www.threads.com/@name/post/ABC123",
+      instagram: "https://www.instagram.com/reel/ABC123/",
+      youtube: "https://youtu.be/abcdefghijk",
+      vk: "https://vk.com/wall-123_456",
+    };
+    const marks = {
+      all: "✦",
+      telegram: "➤",
+      threads: "@",
+      instagram: "◎",
+      youtube: "▶",
+      vk: "VK",
+    };
+    let net = "all";
+    const statuses = {
+      review: "На модерации",
+      open: "В ленте",
+      writing: "В работе",
+      pending: "Проверка работы",
+      repeat: "Повторная проверка",
+      paid: "Оплачено",
+      cancel: "Снято",
+      rejected: "Отклонено",
+    };
+    const jobName = (b) =>
+      b.kind === "article" ? "Авторский пост" : "Разбор контента";
+    const netMark = (n) => '<i class="mark ' + n + '">' + marks[n] + "</i>";
+    const netBar = () =>
+      '<div class="netbar" role="group" aria-label="Площадка">' +
+      Object.keys(networks)
+        .map(
+          (n) =>
+            '<button data-act="net:' +
+            n +
+            '" aria-pressed="' +
+            (net === n) +
+            '">' +
+            netMark(n) +
+            networks[n] +
+            "</button>",
+        )
+        .join("") +
+      "</div>";
+    function matching(finished) {
+      return state.external.filter(
+        (b) =>
+          (net === "all" || b.net === net) &&
+          (finished
+            ? !b.own && b.phase && b.phase !== "writing"
+            : b.status === "open" && (!b.phase || b.phase === "writing")),
+      );
+    }
+    function jobRow(b) {
+      const phase = b.phase || b.status;
+      return (
+        '<article class="brief"><button class="row" data-act="job:' +
+        b.id +
+        '">' +
+        netMark(b.net) +
+        '<span class="grow"><small>' +
+        networks[b.net] +
+        " · №" +
+        b.id +
+        "</small><b>" +
+        jobName(b) +
+        "</b><small>" +
+        esc(b.body.slice(0, 66)) +
+        (b.body.length > 66 ? "…" : "") +
+        '</small></span><span class="badge">' +
+        (b.own
+          ? "Ваше"
+          : phase === "open" || phase === "paid"
+            ? "+" + amount(b.price)
+            : statuses[phase]) +
+        "</span></button>" +
+        (b.own
+          ? "<small>" + statuses[phase] + " · " + amount(b.price) + "</small>"
+          : "") +
+        "</article>"
+      );
+    }
+    function newJob() {
+      const initial = examples[net] ? net : "threads";
+      show(
+        "Новое задание",
+        '<form data-form="newJob"><label>Площадка<select name="net">' +
+          Object.keys(examples)
+            .map(
+              (n) => '<option value="' + n + '">' + networks[n] + "</option>",
+            )
+            .join("") +
+          '</select></label><label>Формат<select name="kind"><option value="feedback">Разбор контента · 5 Б</option><option value="article">Авторский пост · 20 Б</option></select></label><label>Ссылка на публикацию<input name="url" type="url" required maxlength="1024"></label><label>Материал и задание<textarea name="body" minlength="30" maxlength="600" rows="5" required></textarea></label><p id="conditions"></p><p>Один исполнитель. Модератор проверит задание до публикации. Накрутка и запрещённые темы исключены. При отказе резерв вернётся.</p><button class="primary"></button></form>',
+      );
+      const f = $("#body form"),
+        v = f.elements;
+      v.net.value = initial;
+      f.dataset.nonce = crypto.randomUUID();
+      f.onchange = () => {
+        const articles = v.net.value === "threads";
+        v.kind.options[1].disabled = !articles;
+        if (!articles) v.kind.value = "feedback";
+        const post = v.kind.value === "article",
+          cost = post ? 20 : 5;
+        v.url.placeholder = examples[v.net.value];
+        v.body.placeholder = post
+          ? "Укажите тему, аудиторию и требования к оригинальному тексту."
+          : "Вставьте фрагмент материала и задайте вопрос, на который можно ответить без перехода.";
+        $("#conditions").textContent = post
+          ? "Автор разместит в Threads оригинальный пост с кодом и раскрытием вознаграждения. Две ручные проверки с интервалом 24 часа."
+          : "Исполнитель напишет личный отзыв в приложении. Публикация, просмотр и подписка не требуются.";
+        f.querySelector("button").textContent =
+          state.balance >= cost
+            ? "Зарезервировать " + amount(cost)
+            : "Не хватает " + amount(cost - state.balance);
+        f.querySelector("button").disabled = state.balance < cost;
+      };
+      f.onchange();
+    }
+    function job(b) {
+      const article = b.kind === "article",
+        working = b.phase === "writing" && !b.own;
+      let content =
+        "<p>" +
+        esc(b.body) +
+        "</p>" +
+        btn("source:" + b.id, "Открыть источник", "soft") +
+        "<p>" +
+        amount(b.price) +
+        " · " +
+        statuses[b.phase || b.status] +
+        "</p>";
+      if (b.own) {
+        content += "<p>Ваше задание. Заработать на нём нельзя.</p>";
+        if (!b.phase && ["review", "open"].includes(b.status))
+          content += btn(
+            "cancelJob:" + b.id,
+            "Снять и вернуть " + amount(b.price),
+            "soft",
+          );
+      } else if (!b.phase || working) {
+        content += article
+          ? "<p>Напишите оригинальный пост в Threads. Укажите, что получаете баллы за публикацию, и добавьте выданный код. Оставьте пост открытым до второй проверки. После первой проверки за вами закрепляется имя профиля. При пропуске срока повторное бронирование недоступно 22 часа. После двух ручных проверок с интервалом в сутки вы получите 20 Б.</p>"
+          : "<p>Дайте конкретный совет по материалу. Ответ увидят модератор и после одобрения заказчик. Публикация и переход не требуются. После ручной проверки получите 5 Б.</p>";
+        if (working)
+          content +=
+            "<p>Сдать до " +
+            when(b.deadline) +
+            '</p><form data-form="sendJob:' +
+            b.id +
+            '">' +
+            (article
+              ? "<p>Код для поста <b>" +
+                esc(b.code) +
+                '</b></p><button type="button" class="soft" data-act="copyCode">Скопировать код</button><label>Ссылка на новый пост<input type="url" name="answer" required maxlength="1024"></label>'
+              : '<label>Ваш разбор<textarea name="answer" rows="6" minlength="120" maxlength="1500" placeholder="Минимум 120 символов и 15 разных слов" required></textarea></label>') +
+            '<button class="primary">Отправить на проверку</button></form>' +
+            btn("release:" + b.id, "Отказаться от задания", "soft");
+        else
+          content += state.moderator
+            ? "<p>Модератор не может проверять свои работы.</p>"
+            : btn("take:" + b.id, "Взять на 2 часа");
+      }
+      if (b.phase === "repeat")
+        content += "<p>Следующая проверка после " + when(b.deadline) + "</p>";
+      if (b.answer)
+        content += article
+          ? btn("result:" + b.id, "Открыть публикацию", "soft")
+          : "<p>" + esc(b.answer) + "</p>";
+      if (b.reason || b.denial)
+        content += "<p>" + esc(b.reason || b.denial) + "</p>";
+      show(
+        networks[b.net] + " · №" + b.id,
+        content + btn("flagJob:" + b.id, "Сообщить о проблеме", "report"),
+      );
+    }
+    function reviewQueue() {
+      const rows = state.externalQueue || [];
+      return (
+        "<h2>Другие площадки · " +
+        rows.length +
+        "</h2>" +
+        rows
+          .map(
+            (b) =>
+              "<article><b>" +
+              networks[b.net] +
+              " · " +
+              jobName(b) +
+              " №" +
+              b.id +
+              "</b><p>" +
+              esc(b.body) +
+              "</p>" +
+              btn("inspectJob:" + b.id, "Источник", "soft") +
+              (b.phase
+                ? b.kind === "feedback"
+                  ? "<p>" + esc(b.answer) + "</p>"
+                  : "<p>Сверьте автора, оригинальность, раскрытие вознаграждения и код <b>" +
+                    esc(b.code) +
+                    "</b>.</p>" +
+                    btn("inspectResult:" + b.id, "Проверить пост", "soft")
+                : "<p>Проверьте соответствие источнику и правилам. Исключите накрутку, 18+ и азартные игры.</p>") +
+              (b.phase === "repeat" && now() < b.deadline
+                ? "<p>Проверить после " + when(b.deadline) + "</p>"
+                : btn(
+                    "allowJob:" + b.id,
+                    !b.phase
+                      ? "Опубликовать"
+                      : b.phase === "pending" && b.kind === "article"
+                        ? "Подтвердить первую проверку"
+                        : "Подтвердить и выплатить " + amount(b.price),
+                  )) +
+              btn("denyJob:" + b.id, "Отклонить", "soft") +
+              "</article>",
+          )
+          .join("")
+      );
+    }
+
     function listing(tasks) {
+      const telegram = net === "all" || net === "telegram";
+      const others = matching(completed).filter(
+        (b) =>
+          completed ||
+          !telegram ||
+          (kindFilter === "all" && !category && b.price >= rewardFilter),
+      );
+      const cards = others.map(jobRow).join("");
+      if (!telegram) tasks = [];
+
       tasks = tasks.filter(
         (t) =>
           (kindFilter === "all" || (t.kind || "sub") === kindFilter) &&
@@ -2055,12 +2373,12 @@
           t.price >= rewardFilter,
       );
       const rows = state.reports || [];
-      const ready = rows.filter(readyForCheck).length;
+      const ready = telegram ? rows.filter(readyForCheck).length : 0;
       const tabs =
         '<div class="switcher"><button aria-pressed="' +
         !completed +
         '" data-act="available">В списке · ' +
-        tasks.length +
+        (tasks.length + (completed ? matching(false).length : others.length)) +
         '</button><button aria-pressed="' +
         completed +
         '" data-act="completed">Выполненные' +
@@ -2069,12 +2387,13 @@
       if (completed)
         return (
           tabs +
-          (reports() ||
+          (cards + (telegram ? reports() : "") ||
             "<article>Здесь появятся выполненные задания и время повторной проверки.</article>")
         );
       return (
         tabs +
-        filters() +
+        (telegram ? filters() : "") +
+        cards +
         (tasks.length
           ? '<article class="feed">' +
             tasks
@@ -2117,8 +2436,25 @@
               )
               .join("") +
             "</article>"
-          : "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>") +
-        btn("channels", "Продвигать свой канал")
+          : cards
+            ? ""
+            : telegram
+              ? "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>"
+              : "<article><b>" +
+                networks[net] +
+                "</b><p>Свободных заданий пока нет. Можно заказать личный разбор за 5 Б" +
+                (net === "threads" ? " или авторскую публикацию за 20 Б" : "") +
+                ". Лайки и подписки здесь не оплачиваются.</p></article>") +
+        (net === "telegram"
+          ? ""
+          : btn(
+              "newExternal",
+              telegram
+                ? "Задание для другой площадки"
+                : "Создать задание · " + networks[net],
+              telegram ? "soft" : "primary",
+            )) +
+        (telegram ? btn("channels", "Продвигать свой канал") : "")
       );
     }
     function reports() {
@@ -2241,6 +2577,113 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "net") {
+        net = value;
+        kindFilter = "all";
+        rewardFilter = 0;
+        category = 0;
+        render();
+        return;
+      }
+      if (key === "newExternal") return newJob();
+      if (key === "newJob") {
+        const data = Object.fromEntries(new FormData(form));
+        await api("external", {
+          ...data,
+          nonce: form.dataset.nonce,
+          op: "create",
+        });
+        page = "ads";
+        modal.close();
+        render();
+        scrollTo(0, 0);
+        return;
+      }
+      if (
+        [
+          "inspectJob",
+          "inspectResult",
+          "allowJob",
+          "denyJob",
+          "rejectJob",
+          "approveJob",
+        ].includes(key)
+      ) {
+        const b = state.externalQueue.find((x) => x.id === id);
+        if (key.startsWith("inspect"))
+          return tg.openLink(key === "inspectJob" ? b.url : b.answer);
+        if (key === "denyJob")
+          return show(
+            "Причина отказа",
+            '<form data-form="rejectJob:' +
+              id +
+              '"><textarea name="reason" minlength="5" maxlength="300" required></textarea><button class="primary">Отклонить</button></form>',
+          );
+        if (key === "allowJob")
+          return show(
+            "Подтвердить проверку?",
+            "<p>" +
+              networks[b.net] +
+              " · №" +
+              b.id +
+              " · " +
+              jobName(b) +
+              "</p>" +
+              btn("approveJob:" + id, "Проверено, подтвердить"),
+          );
+        await api("admin", {
+          external: {
+            job: id,
+            rid: b.rid,
+            phase: b.phase || "review",
+            approve: key === "approveJob",
+            reason: form?.elements.reason.value,
+          },
+        });
+        modal.close();
+        adminView();
+        return;
+      }
+      if (
+        [
+          "job",
+          "take",
+          "release",
+          "source",
+          "result",
+          "sendJob",
+          "cancelJob",
+          "flagJob",
+        ].includes(key)
+      ) {
+        const b = state.external.find((x) => x.id === id);
+        if (key === "job") return job(b);
+        if (key === "flagJob") {
+          await perform("support");
+          $("#body textarea").value = networks[b.net] + " · №" + id + ". ";
+          return;
+        }
+        if (key === "source" || key === "result")
+          return tg.openLink(key === "source" ? b.url : b.answer);
+        await api("external", {
+          id,
+          op: { cancelJob: "cancel", sendJob: "submit" }[key] || key,
+          answer: form?.elements.answer.value,
+        });
+        if (key === "take") return job(state.external.find((x) => x.id === id));
+        if (key === "sendJob") {
+          completed = true;
+          render();
+          return show(
+            "На проверке",
+            "<p>Статус работы доступен во вкладке «Выполненные».</p>" +
+              btn("close", "Готово"),
+          );
+        }
+        modal.close();
+        return;
+      }
+
       if (key === "calc") return calculator();
       if (key === "plan") {
         plan = {
@@ -2339,6 +2782,7 @@
         page = "tasks";
         position = 0;
         completed = false;
+        net = "all";
         render();
         modal.close();
         return;
@@ -2387,6 +2831,15 @@
             btn("share", "Поделиться в Telegram") +
             btn("copy", "Копировать ссылку", "soft"),
         );
+      }
+      if (key === "copyCode") {
+        try {
+          await navigator.clipboard.writeText($("#body form b").textContent);
+          $("#body [data-act=copyCode]").textContent = "Код скопирован";
+        } catch {
+          $("#err").textContent = "Выделите код и скопируйте вручную.";
+        }
+        return;
       }
       if (key === "copy") {
         const input = $("#body input");
@@ -2673,7 +3126,7 @@
       if (key === "help")
         return show(
           "Как это работает",
-          "<p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 1, 3 или 7 дней. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
+          "<p>Для Threads, Instagram, YouTube и ВКонтакте доступны личные разборы. Для Threads также можно создать авторский пост. Работы проверяет модератор, выплата целиком после одобрения.</p><b>Telegram</b><p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 1, 3 или 7 дней. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
         );
       if (Object.hasOwn(sections, key)) {
         page = key;
@@ -2725,6 +3178,25 @@
                   b.campaign +
                   " · −" +
                   amount(b.cost) +
+                  "</p>",
+              )
+              .join("") +
+            state.external
+              .filter((b) =>
+                b.own
+                  ? !["cancel", "rejected"].includes(b.status)
+                  : b.phase === "paid",
+              )
+              .map(
+                (b) =>
+                  "<p>" +
+                  networks[b.net] +
+                  " №" +
+                  b.id +
+                  " · " +
+                  (b.own ? "−" : "+") +
+                  amount(b.price) +
+                  (b.status !== "paid" ? " в резерве" : "") +
                   "</p>",
               )
               .join("") +
@@ -2948,6 +3420,7 @@
     setInterval(() => {
       if (
         page === "tasks" &&
+        !examples[net] &&
         completed &&
         state &&
         !modal.open &&

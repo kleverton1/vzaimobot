@@ -1,3 +1,4 @@
+import { external } from "./external.js";
 import { growth } from "./growth.js";
 import { community } from "./community.js";
 import { proofs } from "./proofs.js";
@@ -109,7 +110,13 @@ function balance(user) {
     user,
   ).n;
   return (
-    ((credits + grow.bonus(user) + social.extra(user) - reserved - fees) * 10 +
+    ((credits +
+      outside.delta(user) +
+      grow.bonus(user) +
+      social.extra(user) -
+      reserved -
+      fees) *
+      10 +
       advances) /
     10
   );
@@ -236,6 +243,17 @@ const checks = proofs({
 });
 social = community({ db, one, all, run, transaction, requireThat, telegram });
 const grow = growth({ db, one, all, run, transaction, check: requireThat });
+const outside = external({
+  db,
+  one,
+  all,
+  run,
+  transaction,
+  balance,
+  forbidden,
+  check: requireThat,
+  guard: (u) => social.guard(u),
+});
 const limits = new Map();
 function throttle(user, path) {
   const key = user + ":" + path,
@@ -394,6 +412,7 @@ async function moderation(path, user, d) {
       }
     }
     return {
+      externalQueue: outside.moderate(user, d),
       ...social.moderate(user, d, balance),
       proofs: checks.queue(),
       queue: all(
@@ -501,6 +520,7 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    external: outside.list(user),
     community: social.profile(user),
     boosts: all(
       "SELECT campaign,cost,expires FROM boosts WHERE owner=? ORDER BY id DESC",
@@ -749,6 +769,7 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
+  if (path === "/external") outside.handle(user, data, user === panelOwner);
   if (path === "/interests") grow.target(user, data);
   if (path === "/exchange") {
     let size;
@@ -1065,6 +1086,7 @@ export const server = createServer(async (req, res) => {
         "/exchange",
         "/reach",
         "/interests",
+        "/external",
         "/collect",
         "/notices",
         "/audience",
