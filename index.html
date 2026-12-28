@@ -1180,15 +1180,8 @@
       );
     }
     function activity() {
-      const { stats: s, progress: p, winner: w } = state.growth;
+      const { stats: s, progress: p } = state.growth;
       return (
-        (w
-          ? '<article><small class="promoted">✦ Канал дня</small><b> ' +
-            esc(w.title) +
-            "</b>" +
-            btn("winner", "Открыть канал", "soft") +
-            "</article>"
-          : "") +
         "<details><summary>Сегодня · " +
         p.today +
         " заданий оплачено</summary>" +
@@ -1197,7 +1190,7 @@
           [p.streak, "Дней подряд"],
           [p.loyal, "Удержано 7 дней"],
         ]) +
-        "<p>Первые 5 оплаченных заданий и одобренный канал — 5 Б. За 5 и 10 заданий за сутки — ещё 3 и 5 Б. Неделя без пропусков — 20 Б. За 10 подписок, сохранённых неделю после выплаты, — 10 Б.</p><p>Считаем полные выплаты с запуска программы, кроме стартового задания. Недельные бонусы однократные. Общий фонд — 200 Б в сутки, обновляется в 00:00 UTC. Для начисления откройте приложение в этот день.</p><b>Канал дня</b><p>За 10 выплат за сутки можно попасть на главную завтра. Выбираем случайно среди владельцев одобренных каналов с опытом у трёх заказчиков без отказов за 30 дней.</p></details><details><summary>Взаимности · " +
+        "<p>Первые 5 оплаченных заданий и одобренный канал — 5 Б. За 5 и 10 заданий за сутки — ещё 3 и 5 Б. Неделя без пропусков — 20 Б. За 10 подписок, сохранённых неделю после выплаты, — 10 Б.</p><p>Считаем полные выплаты с запуска программы, кроме стартового задания. Недельные бонусы однократные. Общий фонд — 200 Б в сутки, обновляется в 00:00 UTC. Для начисления откройте приложение в этот день.</p></details><details><summary>Взаимности · " +
         s.online +
         " активны за 5 минут</summary>" +
         metrics([
@@ -2181,8 +2174,8 @@
               "</button>",
           )
           .join("") +
-        "</div><p>Поддержка добровольная. Действия выполняются на площадке, без проверки и баллов.</p>" +
-        btn("addShare", "＋ Добавить ссылку") +
+        "</div><p>Размещение на 24 часа — 10 Б. Лайки, комментарии и подписки добровольные, без вознаграждения.</p>" +
+        btn("addShare", "＋ Разместить за 10 Б") +
         (rows
           .map(
             (s) =>
@@ -2206,7 +2199,11 @@
               ) +
               btn(
                 (s.own ? "removeShare:" : "reportShare:") + s.id,
-                s.own ? "Снять с показа" : "Пожаловаться",
+                s.own
+                  ? s.status === "review"
+                    ? "Отменить и вернуть 10 Б"
+                    : "Снять с показа"
+                  : "Пожаловаться",
                 "report",
               ) +
               "</article>",
@@ -2222,10 +2219,16 @@
           Object.entries(socialActions)
             .map(([v, n]) => '<option value="' + v + '">' + n + "</option>")
             .join("") +
-          '</select></label><label>Название<input name="title" minlength="3" maxlength="65" required></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>Укажите прямую ссылку без сокращений. После модерации она появится на сутки. Одно бесплатное размещение на площадку. Баллы не начисляются и не списываются.</p><p>Для размещения нужна подписка на @vzainosti.</p><button class="primary">Отправить на модерацию</button></form>',
+          '</select></label><label>Название<input name="title" minlength="3" maxlength="65" required></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>Укажите прямую ссылку без сокращений. После модерации она появится на сутки. При отправке резервируем 10 Б. Если заявку отклонят или вы отмените её до публикации, баллы вернутся. После начала показа плата не возвращается.</p><p>Для размещения нужна подписка на @vzainosti.</p><button class="primary">Зарезервировать 10 Б</button></form>',
       );
       const f = $("#body form"),
         v = f.elements;
+      f.dataset.nonce = crypto.randomUUID();
+      if (state.balance < 10)
+        f.querySelector("button").outerHTML =
+          "<p>Не хватает " +
+          amount(10 - state.balance) +
+          '</p><button type="button" class="primary" data-act="earn">Заработать баллы</button>';
       v.kind.value = intent === "all" ? "like" : intent;
       f.onchange = () => {
         const sub = v.kind.value === "subscribe";
@@ -2621,6 +2624,8 @@
         await api("share", {
           op: "add",
           net: platform,
+          cost: 10,
+          nonce: form.dataset.nonce,
           ...Object.fromEntries(new FormData(form)),
         });
         intent = "all";
@@ -2801,10 +2806,6 @@
         };
         return perform("channels");
       }
-      if (key === "winner")
-        return tg.openTelegramLink(
-          "https://t.me/" + state.growth.winner.handle,
-        );
       if (key === "interests")
         return show(
           "Мои интересы",
@@ -3242,6 +3243,19 @@
               .map(
                 (x) =>
                   "<p>" + esc(x.reason) + " · +" + amount(x.points) + "</p>",
+              )
+              .join("") +
+            state.shareCharges
+              .map(
+                (x) =>
+                  "<p>" +
+                  networks[x.net] +
+                  " · " +
+                  esc(x.title) +
+                  " · −" +
+                  amount(x.cost) +
+                  (x.status === "review" ? " в резерве" : "") +
+                  "</p>",
               )
               .join("") +
             (state.boosts || [])

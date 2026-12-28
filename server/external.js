@@ -99,6 +99,8 @@ export function external({
 }) {
   db.exec(`
 CREATE TABLE IF NOT EXISTS shares(id INTEGER PRIMARY KEY, owner INTEGER, net TEXT, kind TEXT, url TEXT, title TEXT, status TEXT DEFAULT 'review', created INTEGER, expires INTEGER);
+CREATE TABLE IF NOT EXISTS shareFees(share INTEGER PRIMARY KEY,owner INTEGER,nonce TEXT,cost INTEGER,UNIQUE(owner,nonce));
+UPDATE shares SET status='cancel' WHERE status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM shareFees WHERE share=shares.id);
 CREATE INDEX IF NOT EXISTS share_owner ON shares(owner,created);
 CREATE INDEX IF NOT EXISTS share_status ON shares(status,expires);
 CREATE TABLE IF NOT EXISTS briefs(id INTEGER PRIMARY KEY,owner INTEGER,net TEXT,kind TEXT,url TEXT,body TEXT,price INTEGER,status TEXT DEFAULT 'review',nonce TEXT,reason TEXT,UNIQUE(owner,nonce));
@@ -140,11 +142,21 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     );
     retire();
   }
+  function charges(u) {
+    return all(
+      "SELECT s.id,s.net,s.status,s.title,f.cost FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL) ORDER BY s.id DESC",
+      u,
+    );
+  }
   function delta(u) {
     expire();
     return (
       one(
         "SELECT coalesce(sum(price),0) n FROM responses r JOIN briefs b ON b.id=r.job WHERE r.worker=? AND r.status='paid'",
+        u,
+      ).n -
+      one(
+        "SELECT coalesce(sum(cost),0) n FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL)",
         u,
       ).n -
       one(
@@ -312,7 +324,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
             run("INSERT OR IGNORE INTO authors VALUES(?,?)", handle, r.worker);
             run(
               "UPDATE responses SET status='repeat',deadline=? WHERE id=?",
-              Date.now() + 24 * hour,
+              approve ? Date.now() + 24 * hour : null,
               rid,
             );
             notify(
@@ -349,6 +361,14 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       return;
     }
+    check(
+      d.cost === 10 &&
+        typeof d.nonce === "string" &&
+        /^[a-z0-9-]{8,64}$/i.test(d.nonce),
+      "Обновите приложение и подтвердите стоимость размещения.",
+    );
+    if (one("SELECT 1 FROM shareFees WHERE owner=? AND nonce=?", u, d.nonce))
+      return;
     const link = previewExternal(d.url),
       title = String(d.title || "").trim();
     check(
@@ -372,13 +392,11 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     );
     check(
       !one(
-        "SELECT 1 FROM shares WHERE (url=? OR (owner=? AND net=?)) AND (status='review' OR (status='open' AND expires>?))",
+        "SELECT 1 FROM shares WHERE url=? AND (status='review' OR (status='open' AND expires>?))",
         link.canonical,
-        u,
-        d.net,
         Date.now(),
       ),
-      "Ссылка уже добавлена или у вас есть размещение на этой площадке.",
+      "Ссылка уже добавлена.",
     );
     check(
       one(
@@ -388,15 +406,27 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       ).n < 8,
       "Лимит размещений на сутки исчерпан.",
     );
-    run(
-      "INSERT INTO shares(owner,net,kind,url,title,created) VALUES(?,?,?,?,?,?)",
-      u,
-      d.net,
-      d.kind,
-      link.canonical,
-      title,
-      Date.now(),
-    );
+    transaction(() => {
+      check(
+        balance(u) >= 10,
+        "Недостаточно баллов. Для размещения нужно 10 Б.",
+      );
+      const row = run(
+        "INSERT INTO shares(owner,net,kind,url,title,created) VALUES(?,?,?,?,?,?)",
+        u,
+        d.net,
+        d.kind,
+        link.canonical,
+        title,
+        Date.now(),
+      );
+      run(
+        "INSERT INTO shareFees VALUES(?,?,?,10)",
+        row.lastInsertRowid,
+        u,
+        d.nonce,
+      );
+    });
   }
   function feed(u) {
     return all(
@@ -418,9 +448,9 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       if (approve) guard(item.owner);
       run(
-        "UPDATE shares SET status=?,expires=? WHERE id=?",
+        "UPDATE shares SET status=?,expires=coalesce(expires,?) WHERE id=?",
         approve ? "open" : "rejected",
-        Date.now() + 24 * hour,
+        approve ? Date.now() + 24 * hour : null,
         id,
       );
       notify(
@@ -435,5 +465,5 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       Date.now(),
     );
   }
-  return { delta, list, handle, moderate, share, feed, reviewShares };
+  return { delta, list, handle, moderate, share, feed, reviewShares, charges };
 }

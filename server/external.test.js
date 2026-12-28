@@ -34,7 +34,7 @@ test("reject lookalikes, credentials, redirects, ambiguous identifiers and scree
 });
 import { DatabaseSync } from "node:sqlite";
 import { external } from "./external.js";
-function setup(t) {
+function setup(t, initial = 20) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
@@ -50,7 +50,7 @@ function setup(t) {
       all,
       run,
       check: (x, m) => assert.ok(x, m),
-      balance: (u) => 20 + app.delta(u),
+      balance: (u) => initial + app.delta(u),
       guard: () => {},
       forbidden: () => false,
       transaction: (fn) => {
@@ -148,8 +148,9 @@ test("retire feedback, release unused reserves, honour submitted work", (t) => {
   assert.equal(app.delta(2), 5);
   assert.equal(app.delta(1), -5);
 });
-test("voluntary links accept only matching platforms and targets, without changing balances", (t) => {
-  const a = setup(t);
+test("paid links validate targets and charge once per placement", (t) => {
+  const a = setup(t, 120);
+  let spent = 0;
   a.db.exec("INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL)");
   let stamp = Date.now();
   t.mock.method(Date, "now", () => stamp);
@@ -166,6 +167,8 @@ test("voluntary links accept only matching platforms and targets, without changi
     for (const kind of ["like", "comment", "subscribe"]) {
       const d = {
         op: "add",
+        cost: 10,
+        nonce: "share-" + stamp,
         net,
         kind,
         title: "Мой канал",
@@ -183,9 +186,43 @@ test("voluntary links accept only matching platforms and targets, without changi
       assert.throws(() => a.share(2, { op: "remove", id }));
       a.reviewShares({ share: { id, approve: true } });
       assert.equal(a.feed(2).length, 1);
-      assert.equal(a.delta(1), 0);
+      spent += 10;
+      assert.equal(a.delta(1), -spent);
       stamp += 86400001;
       assert.equal(a.feed(2).length, 0);
     }
   }
+});
+test("reserve on submit, refund before approval only and reject stale free clients", (t) => {
+  const a = setup(t, 10);
+  const d = {
+    op: "add",
+    net: "threads",
+    kind: "like",
+    nonce: "test-001",
+    cost: 10,
+    url: job.url,
+    title: "Пример",
+  };
+  assert.throws(() => a.share(1, { ...d, cost: 0 }));
+  a.share(1, d);
+  a.share(1, d);
+  assert.equal(a.delta(1), -10);
+  assert.throws(() =>
+    a.share(1, {
+      ...d,
+      nonce: "test-002",
+      url: job.url.replace("ABCD123", "ZZZZ123"),
+    }),
+  );
+  a.share(1, { op: "remove", id: 1 });
+  assert.equal(a.delta(1), 0);
+  a.share(1, { ...d, nonce: "test-003" });
+  a.reviewShares({ share: { id: 2, approve: false } });
+  assert.equal(a.delta(1), 0);
+  a.share(1, { ...d, nonce: "test-004" });
+  a.reviewShares({ share: { id: 3, approve: true } });
+  a.share(1, { op: "remove", id: 3 });
+  assert.equal(a.delta(1), -10);
+  assert.equal(a.charges(1).length, 1);
 });

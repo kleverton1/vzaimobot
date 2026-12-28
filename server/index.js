@@ -542,6 +542,7 @@ function snapshot(user) {
     balance: balance(user),
     subscriptionPause: checks.pauseUntil(user),
     shares: outside.feed(user),
+    shareCharges: outside.charges(user),
     external: outside.list(user),
     community: social.profile(user),
     boosts: all(

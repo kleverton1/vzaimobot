@@ -45,7 +45,7 @@ function fixture(t) {
   }
   return { g, run };
 }
-test("daily rewards are capped, paid once, and channel of the day rotates on UTC days", (t) => {
+test("daily rewards are capped, paid once", (t) => {
   const { g, run } = fixture(t);
   let now = 20000 * day;
   t.mock.method(Date, "now", () => now);
@@ -70,7 +70,6 @@ test("daily rewards are capped, paid once, and channel of the day rotates on UTC
   g.summary(5);
   assert.equal(g.bonus(5), 0);
   now += day;
-  assert.equal(g.summary(1).winner.handle, "test1");
   for (let i = 0; i < 6; i++) {
     pay(1, 1);
     g.summary(1);

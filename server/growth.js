@@ -20,7 +20,6 @@ CREATE TRIGGER IF NOT EXISTS activity_left AFTER INSERT ON exits BEGIN
 END;
 CREATE TABLE IF NOT EXISTS prizes(user INTEGER,reason TEXT,points INTEGER,stamp INTEGER,PRIMARY KEY(user,reason));
 CREATE INDEX IF NOT EXISTS prize_day ON prizes(stamp);
-CREATE TABLE IF NOT EXISTS champion(stamp INTEGER PRIMARY KEY,channel TEXT);
 `);
   const midnight = () => Math.floor(Date.now() / day) * day;
   const topic = (x) => Number.isSafeInteger(x) && x >= 0 && x <= 9;
@@ -147,29 +146,10 @@ CREATE TABLE IF NOT EXISTS champion(stamp INTEGER PRIMARY KEY,channel TEXT);
   }
   function summary(u) {
     const start = midnight();
-    if (!one("SELECT 1 FROM champion WHERE stamp=?", start)) {
-      const winner = one(
-        `SELECT min(a.id) channel FROM (${approved}) a JOIN (SELECT user FROM timeline WHERE stamp>=? AND stamp<? GROUP BY user HAVING count(*)>=10) w ON w.user=a.owner WHERE NOT EXISTS(SELECT 1 FROM holds WHERE user=a.owner AND status='rejected' AND due>?) AND (SELECT count(DISTINCT c.owner) FROM timeline t JOIN holds h ON h.id=t.hold JOIN campaigns c ON c.id=h.campaign WHERE t.user=a.owner)>=3 GROUP BY a.owner ORDER BY random() LIMIT 1`,
-        start - day,
-        start,
-        start - 30 * day,
-      );
-      run(
-        "INSERT OR IGNORE INTO champion VALUES(?,?)",
-        start,
-        winner?.channel ?? null,
-      );
-    }
     return {
       estimates: forecast(),
       topics: all("SELECT topic FROM interests WHERE user=?", u).map(
         (x) => x.topic,
-      ),
-      winner: one(
-        "SELECT handle,title FROM (" +
-          approved +
-          ") WHERE id=(SELECT channel FROM champion WHERE stamp=?)",
-        start,
       ),
       stats: one(
         `SELECT (SELECT count(*) FROM visits WHERE stamp>?) online,(SELECT count(*) FROM people) users,(SELECT count(*) FROM (${approved})) channels,(SELECT count(*) FROM timeline WHERE stamp>=?) done`,
