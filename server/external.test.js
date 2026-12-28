@@ -80,20 +80,25 @@ test("Threads proof requires exclusive claim, unique link, manual repeat and exa
   const app = setup(t);
   let time = Date.now();
   t.mock.method(Date, "now", () => time);
-  app.handle(1, job);
-  app.handle(1, job);
+  assert.throws(() => app.handle(1, job));
+  app.db
+    .prepare(
+      "INSERT INTO briefs(id,owner,kind,net,url,price,status) VALUES(1,1,'article','threads',?,20,'open')",
+    )
+    .run(job.url);
+  app.db.exec(
+    "INSERT INTO briefs(id,owner,kind,net,price,status) VALUES(2,1,'article','threads',20,'review'),(3,1,'article','threads',20,'open')",
+  );
+  app.db
+    .prepare(
+      "INSERT INTO responses(job,worker,code,status,deadline) VALUES(1,3,'old','writing',?)",
+    )
+    .run(time + 7200000);
+  app.init();
   assert.equal(app.delta(1), -20);
   assert.equal(app.list(2).length, 0);
-  app.moderate(9, { external: allow });
-  const take = { op: "take", id: 1 };
-  assert.throws(() => app.handle(1, take));
-  app.handle(2, take);
-  assert.ok(app.list(2)[0].code);
-  assert.equal(app.list(1)[0].code, null);
-  assert.throws(() => app.handle(3, take));
-  assert.throws(() => app.handle(1, { op: "cancel", id: 1 }));
-  time += 7200001;
-  app.handle(3, take);
+  assert.throws(() => app.handle(2, { op: "take", id: 1 }));
+  assert.throws(() => app.moderate(9, { external: { ...allow, job: 2 } }));
   const send = {
     op: "submit",
     id: 1,
@@ -108,7 +113,7 @@ test("Threads proof requires exclusive claim, unique link, manual repeat and exa
   ])
     assert.throws(() => app.handle(3, { ...send, answer }));
   app.handle(3, send);
-  assert.equal(app.list(1)[0].answer, null);
+  assert.equal(app.list(1).find((x) => x.id === 1).answer, null);
   const first = { ...allow, phase: "pending", rid: app.list(3)[0].rid };
   assert.throws(() => app.moderate(3, { external: first }));
   app.moderate(9, { external: first });
@@ -118,13 +123,9 @@ test("Threads proof requires exclusive claim, unique link, manual repeat and exa
   time += 86400000;
   app.moderate(9, { external: repeat });
   assert.equal(app.delta(3), 20);
-  assert.equal(app.list(1)[0].answer, send.answer);
+  assert.equal(app.list(1).find((x) => x.id === 1).answer, send.answer);
   assert.throws(() => app.moderate(9, { external: repeat }));
   assert.equal(app.delta(3), 20);
-  app.handle(4, job);
-  app.moderate(9, { external: { ...allow, job: 2 } });
-  app.handle(5, { ...take, id: 2 });
-  assert.throws(() => app.handle(5, { ...send, id: 2 }));
 });
 test("retire feedback, release unused reserves, honour submitted work", (t) => {
   const { db, init, handle } = setup(t);

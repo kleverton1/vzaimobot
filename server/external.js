@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   // Honour already reserved work. Return unused funds as soon as the last claim is released.
   function retire() {
     run(
-      "UPDATE briefs SET status='cancel' WHERE kind='feedback' AND status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM responses WHERE job=briefs.id AND status!='rejected')",
+      "UPDATE briefs SET status='cancel' WHERE status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM responses WHERE job=briefs.id AND status!='rejected')",
     );
   }
   retire();
@@ -109,17 +109,13 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     )
       return;
     run(
-      "INSERT OR REPLACE INTO cooldown SELECT job,worker,deadline+? FROM responses WHERE status='writing' AND deadline<=?",
-      22 * hour,
-      Date.now(),
-    );
-    run(
       "DELETE FROM responses WHERE status='writing' AND deadline<=?",
       Date.now(),
     );
     retire();
   }
   function delta(u) {
+    expire();
     return (
       one(
         "SELECT coalesce(sum(price),0) n FROM responses r JOIN briefs b ON b.id=r.job WHERE r.worker=? AND r.status='paid'",
@@ -137,8 +133,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   function list(u) {
     expire();
     return all(
-      query +
-        ` WHERE b.owner=? OR r.worker=? OR (b.status='open' AND NOT EXISTS(SELECT 1 FROM responses WHERE job=b.id AND status!='rejected') AND NOT EXISTS(SELECT 1 FROM people WHERE user=b.owner AND blocked IS NOT NULL)) ORDER BY b.id DESC`,
+      query + " WHERE b.owner=? OR r.worker=? ORDER BY b.id DESC",
       u,
       u,
       u,
@@ -151,118 +146,19 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   function handle(u, d, moderator) {
     expire();
     const { op, id } = d;
+    check(op === "submit" || op === "release", "Формат закрыт.");
     transaction(() => {
-      if (op === "create") {
-        const link = previewExternal(d.url),
-          body = String(d.body ?? "").trim();
-        check(
-          link &&
-            link.platform === d.net &&
-            !["subscribe"].includes(link.action),
-          "Укажите прямую HTTPS-ссылку на публикацию выбранной площадки.",
-        );
-        check(
-          d.net === "threads" && d.kind === "article",
-          "Недоступный формат.",
-        );
-        check(
-          body.length >= 30 &&
-            body.length <= 600 &&
-            !forbidden({ title: body + " " + link.canonical }) &&
-            !/https?:|www\.|t\.me\/|подпиш|лайк|репост|накрутк/i.test(body),
-          "Опишите материал и задачу в 30–600 символах без ссылок, накрутки и запрещённых тем.",
-        );
-        check(
-          typeof d.nonce === "string" && /^[a-z0-9-]{8,64}$/i.test(d.nonce),
-          "Повторите создание.",
-        );
-        if (one("SELECT 1 FROM briefs WHERE owner=? AND nonce=?", u, d.nonce))
-          return;
-        check(
-          !one(
-            "SELECT 1 FROM briefs WHERE owner=? AND url=? AND status IN ('review','open')",
-            u,
-            link.canonical,
-          ),
-          "Для этой ссылки уже есть задание.",
-        );
-        check(
-          one(
-            "SELECT count(*) n FROM briefs WHERE owner=? AND status IN ('review','open')",
-            u,
-          ).n < 5,
-          "Лимит — пять активных заданий.",
-        );
-        const price = 20;
-        check(balance(u) >= price, "Недостаточно баллов.");
-        run(
-          "INSERT INTO briefs(owner,net,kind,url,body,price,nonce) VALUES(?,?,?,?,?,?,?)",
-          u,
-          d.net,
-          d.kind,
-          link.canonical,
-          body,
-          price,
-          d.nonce,
-        );
-        return;
-      }
       const b = one("SELECT * FROM briefs WHERE id=?", id);
       check(b && ["review", "open"].includes(b.status), "Задание недоступно.");
       const r = one(
         "SELECT * FROM responses WHERE job=? AND status!='rejected'",
         id,
       );
-      if (op === "cancel") {
-        check(b.owner === u && !r, "Задание уже взяли в работу.");
-        run("UPDATE briefs SET status='cancel' WHERE id=?", id);
-        return;
-      }
       check(
         !moderator && b.owner !== u && b.status === "open",
         "Это задание нельзя выполнить.",
       );
       guard(b.owner);
-      if (op === "take") {
-        check(b.kind === "article", "Формат закрыт.");
-        check(
-          !one(
-            "SELECT 1 FROM cooldown WHERE job=? AND worker=? AND until>?",
-            id,
-            u,
-            Date.now(),
-          ),
-          "После пропуска срока повторно взять эту работу можно через 22 часа.",
-        );
-        check(
-          !r && !one("SELECT 1 FROM responses WHERE job=? AND worker=?", id, u),
-          "Задание уже занято или ранее отклонено.",
-        );
-        check(
-          !one(
-            "SELECT 1 FROM people WHERE (user=? AND inviter=?) OR (user=? AND inviter=?)",
-            u,
-            b.owner,
-            b.owner,
-            u,
-          ),
-          "Нельзя выполнять задания реферальной пары.",
-        );
-        check(
-          one(
-            "SELECT count(*) n FROM responses WHERE worker=? AND status IN ('writing','pending','repeat')",
-            u,
-          ).n < 3,
-          "Не более трёх работ одновременно.",
-        );
-        run(
-          "INSERT INTO responses(job,worker,code,status,deadline) VALUES(?,?,'VM-'||upper(hex(randomblob(6))),'writing',?)",
-          id,
-          u,
-          Date.now() + 2 * hour,
-        );
-        return;
-      }
       check(
         r?.worker === u && r.status === "writing",
         "Время вышло или работа уже отправлена.",
