@@ -984,7 +984,7 @@
     const steps = [
       [
         "Выберите задание",
-        "Откройте карточку, прочитайте условия и нажмите «Начать задание», если такая кнопка есть. Выполните действие в Telegram и вернитесь в бот.",
+        "Начните со стартовой подписки. Получите 3 Б после подтверждения и ещё 7 Б после повторной проверки через сутки. На первые 3 Б уже можно запустить своё задание.",
         "Карточка задания с наградой 5 баллов",
       ],
       [
@@ -999,7 +999,7 @@
       ],
       [
         "Запустите продвижение",
-        "После одобрения выберите тип задания, цену и количество. Например, 5 подписок по 2 Б займут 10 Б. Следите за результатами в разделе «Реклама».",
+        "После одобрения выберите тип задания, цену и количество. Например, 5 подписок по 2 Б займут 10 Б. Выполняйте чужие задания и продлевайте своё в разделе «Реклама».",
         "Пример прогресса и остатка бюджета",
       ],
     ];
@@ -1785,6 +1785,11 @@
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
           netBar() +
+          (state.subscriptionPause > now() && !examples[net]
+            ? "<article>Три ранние отписки за неделю. Новые задания на подписку доступны с " +
+              when(state.subscriptionPause) +
+              ". Можно выполнять другие задания.</article>"
+            : "") +
           listing(tasks) +
           (examples[net] ? "" : toolsRow() + activity());
         drawDeck();
@@ -1831,7 +1836,7 @@
         view.innerHTML =
           heading +
           toolsRow() +
-          btn("newExternal", "＋ Задание для другой площадки", "soft") +
+          btn("newExternal", "＋ Авторский пост в Threads", "soft") +
           state.external
             .filter((b) => b.own)
             .map(jobRow)
@@ -1839,6 +1844,7 @@
           "<article><b>Доступно · " +
           balance +
           " Б</b>" +
+          btn("earn", "Заработать баллы", "soft") +
           btn("vip", "Разместить VIP-баннер", "soft") +
           "<p>В обычных заданиях оплачиваются только подтверждённые действия. При остановке вернём свободный остаток. Баллы за заявки на проверке останутся в резерве.</p>" +
           "<p>Каналы об азартных играх и с контентом 18+ запрещены. Продвижение доступно после проверки.</p>" +
@@ -1897,6 +1903,16 @@
                 (c.closed ? "Возвращено " : "В резерве ") +
                 left +
                 " Б</p>" +
+                (!c.closed &&
+                c.review === "approved" &&
+                !campaigns.some(
+                  (x) => x.channel === c.channel && x.id !== c.id && active(x),
+                )
+                  ? btn(
+                      "extend:" + c.id,
+                      "Продлить · " + amount(c.price) + " за действие",
+                    )
+                  : "") +
                 boostControl(c, left) +
                 (active(c)
                   ? btn(
@@ -2068,11 +2084,11 @@
       rejected: "Отклонено",
     };
     const jobName = (b) =>
-      b.kind === "article" ? "Авторский пост" : "Разбор контента";
+      b.kind === "article" ? "Авторский пост" : "Архивное задание";
     const netMark = (n) => '<i class="mark ' + n + '">' + marks[n] + "</i>";
     const netBar = () =>
       '<div class="netbar" role="group" aria-label="Площадка">' +
-      Object.keys(networks)
+      ["all", "telegram", "threads"]
         .map(
           (n) =>
             '<button data-act="net:' +
@@ -2125,41 +2141,17 @@
       );
     }
     function newJob() {
-      const initial = examples[net] ? net : "threads";
       show(
-        "Новое задание",
-        '<form data-form="newJob"><label>Площадка<select name="net">' +
-          Object.keys(examples)
-            .map(
-              (n) => '<option value="' + n + '">' + networks[n] + "</option>",
-            )
-            .join("") +
-          '</select></label><label>Формат<select name="kind"><option value="feedback">Разбор контента · 5 Б</option><option value="article">Авторский пост · 20 Б</option></select></label><label>Ссылка на публикацию<input name="url" type="url" required maxlength="1024"></label><label>Материал и задание<textarea name="body" minlength="30" maxlength="600" rows="5" required></textarea></label><p id="conditions"></p><p>Один исполнитель. Модератор проверит задание до публикации. Накрутка и запрещённые темы исключены. При отказе резерв вернётся.</p><button class="primary"></button></form>',
+        "Авторский пост в Threads",
+        '<form data-form="newJob"><label>Ссылка на публикацию Threads<input type="url" required name="url" placeholder="https://www.threads.com/@name/post/ABC123"></label><label>Материал и задание<textarea name="body" minlength="30" maxlength="600" rows="5" required placeholder="Укажите тему, аудиторию и требования к оригинальному тексту."></textarea></label><p>Один исполнитель · 20 Б. Автор разместит пост с кодом и раскрытием вознаграждения. Модератор проверит задание до публикации и дважды проверит результат с интервалом в сутки.</p>' +
+          (state.balance >= 20
+            ? '<button class="primary">Зарезервировать 20 Б</button>'
+            : "<p>Не хватает " +
+              amount(20 - state.balance) +
+              '</p><button type="button" class="primary" data-act="earn">Заработать баллы</button>') +
+          "</form>",
       );
-      const f = $("#body form"),
-        v = f.elements;
-      v.net.value = initial;
-      f.dataset.nonce = crypto.randomUUID();
-      f.onchange = () => {
-        const articles = v.net.value === "threads";
-        v.kind.options[1].disabled = !articles;
-        if (!articles) v.kind.value = "feedback";
-        const post = v.kind.value === "article",
-          cost = post ? 20 : 5;
-        v.url.placeholder = examples[v.net.value];
-        v.body.placeholder = post
-          ? "Укажите тему, аудиторию и требования к оригинальному тексту."
-          : "Вставьте фрагмент материала и задайте вопрос, на который можно ответить без перехода.";
-        $("#conditions").textContent = post
-          ? "Автор разместит в Threads оригинальный пост с кодом и раскрытием вознаграждения. Две ручные проверки с интервалом 24 часа."
-          : "Исполнитель напишет личный отзыв в приложении. Публикация, просмотр и подписка не требуются.";
-        f.querySelector("button").textContent =
-          state.balance >= cost
-            ? "Зарезервировать " + amount(cost)
-            : "Не хватает " + amount(cost - state.balance);
-        f.querySelector("button").disabled = state.balance < cost;
-      };
-      f.onchange();
+      $("#body form").dataset.nonce = crypto.randomUUID();
     }
     function job(b) {
       const article = b.kind === "article",
@@ -2197,7 +2189,7 @@
               ? "<p>Код для поста <b>" +
                 esc(b.code) +
                 '</b></p><button type="button" class="soft" data-act="copyCode">Скопировать код</button><label>Ссылка на новый пост<input type="url" name="answer" required maxlength="1024"></label>'
-              : '<label>Ваш разбор<textarea name="answer" rows="6" minlength="120" maxlength="1500" placeholder="Минимум 120 символов и 15 разных слов" required></textarea></label>') +
+              : '<label>Ваш ответ<textarea name="answer" rows="6" minlength="120" maxlength="1500" placeholder="Минимум 120 символов и 15 разных слов" required></textarea></label>') +
             '<button class="primary">Отправить на проверку</button></form>' +
             btn("release:" + b.id, "Отказаться от задания", "soft");
         else
@@ -2331,6 +2323,7 @@
                   "<b>" +
                   esc(t.title) +
                   "</b><small>" +
+                  (t.id === 0 ? "Стартовые баллы · " : "") +
                   names[t.kind || "sub"] +
                   (t.topic ? " · " + topics[t.topic] : "") +
                   (t.days > 1 ? " · " + t.days + " дн." : "") +
@@ -2349,15 +2342,14 @@
               ? "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>"
               : "<article><b>" +
                 networks[net] +
-                "</b><p>Свободных заданий пока нет. Можно заказать личный разбор за 5 Б" +
-                (net === "threads" ? " или авторскую публикацию за 20 Б" : "") +
+                "</b><p>Свободных заданий пока нет. Можно заказать авторский пост за 20 Б" +
                 ". Лайки и подписки здесь не оплачиваются.</p></article>") +
         (net === "telegram"
           ? ""
           : btn(
               "newExternal",
               telegram
-                ? "Задание для другой площадки"
+                ? "Авторский пост в Threads"
                 : "Создать задание · " + networks[net],
               telegram ? "soft" : "primary",
             )) +
@@ -2463,8 +2455,8 @@
             : t.kind === "reaction"
               ? "Поставьте новую обычную эмодзи-реакцию на исходное сообщение в группе обсуждений. Анонимные реакции на канале не учитываются."
               : id
-                ? "Нужна новая подписка после нажатия «Начать задание»."
-                : "Подпишитесь на стартовый канал.") +
+                ? "Нужна новая подписка после нажатия «Начать задание». Три ранние отписки за неделю временно ограничат новые задания на подписку. Учитываются выходы до выплаты и в течение 7 дней после неё."
+                : "Подпишитесь на стартовый канал. Первых 3 Б хватит, чтобы запустить своё задание в разделе «Мои каналы».") +
           "</p><p>После подтверждения — " +
           amount(t.price * 0.3) +
           ". Через " +
@@ -2492,11 +2484,76 @@
         render();
         return;
       }
+      if (key === "earn") {
+        net = "telegram";
+        category = 0;
+        kindFilter = "all";
+        rewardFilter = 0;
+        return perform("available");
+      }
+      if (key === "extend") {
+        const c = state.campaigns.find((x) => x.id === id);
+        const max = Math.min(10000, Math.floor(state.balance / c.price));
+        show(
+          "Продлить задание",
+          "<b>" +
+            esc(c.title) +
+            "</b><p>" +
+            names[c.kind] +
+            " · " +
+            amount(c.price) +
+            " за действие. Доступно " +
+            amount(state.balance) +
+            ". Условия и уже выполненные действия сохранятся.</p>" +
+            (max
+              ? '<form data-form="extendConfirm:' +
+                id +
+                '"><label>Сколько действий добавить<input name="qty" type="number" inputmode="numeric" min="1" max="' +
+                max +
+                '" required value="1"></label><output></output><button class="primary">Добавить в резерв</button></form>'
+              : "<p>Не хватает " +
+                amount(c.price - state.balance) +
+                " на одно действие.</p>") +
+            btn("earn", "Заработать баллы", "soft"),
+        );
+        if (!max) return;
+        const f = $("#body form");
+        f.dataset.nonce = crypto.randomUUID();
+        f.oninput = () => {
+          const cost = Number(f.elements.qty.value) * c.price;
+          f.querySelector("output").textContent = f.checkValidity()
+            ? "В резерв · " +
+              amount(cost) +
+              ". Останется " +
+              amount(state.balance - cost)
+            : "Укажите от 1 до " + max;
+        };
+        f.oninput();
+        return;
+      }
+      if (key === "extendConfirm") {
+        await api("extend", {
+          id,
+          qty: Number(form.elements.qty.value),
+          nonce: form.dataset.nonce,
+        });
+        return show(
+          "Задание продлено",
+          "<p>Всего действий · " +
+            state.campaigns.find((x) => x.id === id).qty +
+            ". На балансе " +
+            amount(state.balance) +
+            ".</p>" +
+            btn("close", "Готово"),
+        );
+      }
       if (key === "newExternal") return newJob();
       if (key === "newJob") {
         const data = Object.fromEntries(new FormData(form));
         await api("external", {
           ...data,
+          net: "threads",
+          kind: "article",
           nonce: form.dataset.nonce,
           op: "create",
         });
@@ -2998,7 +3055,7 @@
       if (key === "help")
         return show(
           "Как это работает",
-          "<p>Для Threads, Instagram, YouTube и ВКонтакте доступны личные разборы. Для Threads также можно создать авторский пост. Работы проверяет модератор, выплата целиком после одобрения.</p><b>Telegram</b><p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 1, 3 или 7 дней. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
+          "<p>В Threads можно заказать авторский пост. Работы проверяет модератор, выплата целиком после одобрения.</p><b>Telegram</b><p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 1, 3 или 7 дней. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно продлить задание за заработанные баллы или остановить и вернуть свободный остаток. После трёх ранних отписок за 7 дней новые задания на подписку временно недоступны. Учитываются отписки до выплаты и в первую неделю после неё.</p>",
         );
       if (Object.hasOwn(sections, key)) {
         page = key;

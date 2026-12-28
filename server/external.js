@@ -84,6 +84,13 @@ CREATE INDEX IF NOT EXISTS writing_deadline ON responses(status,deadline);
 CREATE TABLE IF NOT EXISTS cooldown(job INTEGER,worker INTEGER,until INTEGER,PRIMARY KEY(job,worker));
 CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE);
 `);
+  // Honour already reserved work. Return unused funds as soon as the last claim is released.
+  function retire() {
+    run(
+      "UPDATE briefs SET status='cancel' WHERE kind='feedback' AND status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM responses WHERE job=briefs.id AND status!='rejected')",
+    );
+  }
+  retire();
   const hour = 3600000;
   function notify(u, body) {
     run(
@@ -110,6 +117,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       "DELETE FROM responses WHERE status='writing' AND deadline<=?",
       Date.now(),
     );
+    retire();
   }
   function delta(u) {
     return (
@@ -154,8 +162,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
           "Укажите прямую HTTPS-ссылку на публикацию выбранной площадки.",
         );
         check(
-          d.kind === "feedback" ||
-            (d.net === "threads" && d.kind === "article"),
+          d.net === "threads" && d.kind === "article",
           "Недоступный формат.",
         );
         check(
@@ -186,7 +193,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
           ).n < 5,
           "Лимит — пять активных заданий.",
         );
-        const price = d.kind === "article" ? 20 : 5;
+        const price = 20;
         check(balance(u) >= price, "Недостаточно баллов.");
         run(
           "INSERT INTO briefs(owner,net,kind,url,body,price,nonce) VALUES(?,?,?,?,?,?,?)",
@@ -217,6 +224,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       guard(b.owner);
       if (op === "take") {
+        check(b.kind === "article", "Формат закрыт.");
         check(
           !one(
             "SELECT 1 FROM cooldown WHERE job=? AND worker=? AND until>?",
@@ -261,6 +269,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       if (op === "release") {
         run("DELETE FROM responses WHERE id=?", r.id);
+        retire();
         return;
       }
       check(op === "submit", "Неизвестное действие.");
@@ -360,6 +369,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
             reason,
             rid,
           );
+          retire();
           notify(r.worker, "Работа №" + job + " отклонена. " + reason);
           return;
         }

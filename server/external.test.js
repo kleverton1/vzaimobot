@@ -43,27 +43,29 @@ function setup(t) {
   const one = (q, ...args) => db.prepare(q).get(...args),
     all = (q, ...args) => db.prepare(q).all(...args),
     run = (q, ...args) => db.prepare(q).run(...args);
-  const app = external({
-    db,
-    one,
-    all,
-    run,
-    check: (x, m) => assert.ok(x, m),
-    balance: (u) => 20 + app.delta(u),
-    guard: () => {},
-    forbidden: () => false,
-    transaction: (fn) => {
-      db.exec("BEGIN");
-      try {
-        fn();
-        db.exec("COMMIT");
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  });
-  return app;
+  const init = () =>
+    external({
+      db,
+      one,
+      all,
+      run,
+      check: (x, m) => assert.ok(x, m),
+      balance: (u) => 20 + app.delta(u),
+      guard: () => {},
+      forbidden: () => false,
+      transaction: (fn) => {
+        db.exec("BEGIN");
+        try {
+          fn();
+          db.exec("COMMIT");
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        }
+      },
+    });
+  const app = init();
+  return { ...app, db, init };
 }
 const job = {
   op: "create",
@@ -124,54 +126,24 @@ test("Threads proof requires exclusive claim, unique link, manual repeat and exa
   app.handle(5, { ...take, id: 2 });
   assert.throws(() => app.handle(5, { ...send, id: 2 }));
 });
-test("feedback on four networks, refund, private delivery and moderation", (t) => {
-  const app = setup(t);
-  const links = {
-    threads: job.url,
-    youtube: "https://youtu.be/abcdefghijk",
-    vk: "https://vk.com/wall-123_42",
-    instagram: "https://www.instagram.com/reel/ABCDEF/",
-  };
-  let id = 0;
-  for (const [net, url] of Object.entries(links)) {
-    id++;
-    app.handle(1, {
-      ...job,
-      kind: "feedback",
-      url,
-      net,
-      nonce: "brief-00" + id,
-    });
+test("retire feedback, release unused reserves, honour submitted work", (t) => {
+  const { db, init, handle } = setup(t);
+  assert.throws(() => handle(1, { ...job, kind: "feedback" }));
+  for (const status of ["open", "review", "open", "open"]) {
+    db.prepare(
+      "INSERT INTO briefs(owner,kind,status,price) VALUES(1,'feedback',?,5)",
+    ).run(status);
   }
-  assert.equal(app.delta(1), -20);
-  app.handle(1, { op: "cancel", id: 1 });
-  app.moderate(9, {
-    external: {
-      job: 2,
-      approve: false,
-      phase: "review",
-      reason: "Неполное описание",
-    },
-  });
-  assert.equal(app.delta(1), -10);
-  app.moderate(9, { external: { ...allow, job: 3 } });
-  app.handle(2, { op: "take", id: 3 });
-  assert.throws(() =>
-    app.handle(2, { op: "submit", id: 3, answer: "Отлично!" }),
+  db.exec(
+    "INSERT INTO responses(job,worker,status,deadline) VALUES(3,2,'pending',0),(4,3,'writing',0)",
   );
-  const answer =
-    "В первом абзаце стоит подробнее рассказать о возможностях маршрута, добавить карту, время поездки и несколько фотографий главной площади.";
-  app.handle(2, { op: "submit", id: 3, answer });
-  assert.equal(app.list(1).find((x) => x.id === 3).answer, null);
+  const app = init();
+  assert.equal(app.list(9).length, 0);
+  assert.equal(app.delta(1), -5);
+  assert.throws(() => app.handle(9, { op: "take", id: 3 }));
   app.moderate(9, {
-    external: {
-      job: 3,
-      rid: app.list(2)[0].rid,
-      phase: "pending",
-      approve: true,
-    },
+    external: { job: 3, rid: 1, phase: "pending", approve: true },
   });
   assert.equal(app.delta(2), 5);
-  assert.equal(app.list(1).find((x) => x.id === 3).answer, answer);
-  assert.equal(app.list(4).length, 0);
+  assert.equal(app.delta(1), -5);
 });

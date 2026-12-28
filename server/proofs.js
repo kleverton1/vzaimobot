@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS specs(campaign INTEGER PRIMARY KEY,kind TEXT,target T
 CREATE TABLE IF NOT EXISTS threads(channel TEXT,post INTEGER,room TEXT,root INTEGER,PRIMARY KEY(channel,post));
 CREATE TABLE IF NOT EXISTS attempts(user INTEGER,campaign INTEGER,since INTEGER,stamp INTEGER DEFAULT 0,valid INTEGER DEFAULT 0,body TEXT,message INTEGER,PRIMARY KEY(user,campaign));
 CREATE TABLE IF NOT EXISTS holds(id INTEGER PRIMARY KEY,user INTEGER,campaign INTEGER,channel TEXT,target TEXT,kind TEXT,title TEXT,price INTEGER,due INTEGER,status TEXT DEFAULT 'pending',reason TEXT,UNIQUE(user,target));
+CREATE TABLE IF NOT EXISTS quick_exits(user INTEGER,channel TEXT,stamp INTEGER,PRIMARY KEY(user,channel));
 CREATE TABLE IF NOT EXISTS exits(user INTEGER,channel TEXT,PRIMARY KEY(user,channel));
 CREATE INDEX IF NOT EXISTS attempts_body ON attempts(body);
 CREATE INDEX IF NOT EXISTS holds_due ON holds(status,due);
@@ -30,6 +31,16 @@ CREATE INDEX IF NOT EXISTS holds_by_campaign ON holds(campaign,status);
 CREATE INDEX IF NOT EXISTS attempt_tasks ON attempts(campaign,user);
 INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM campaigns;
 `);
+  function pauseUntil(user) {
+    return (
+      one(
+        "SELECT stamp FROM quick_exits WHERE user=? AND stamp>? ORDER BY stamp DESC LIMIT 1 OFFSET 2",
+        user,
+        Date.now() - 7 * day,
+      )?.stamp +
+        7 * day || 0
+    );
+  }
   let bot;
   async function botAdmin(chat) {
     bot ??= await telegram("getMe");
@@ -143,6 +154,24 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
         !joined(change.new_chat_member) &&
         one("SELECT id FROM channels WHERE id=?", channel)
       ) {
+        const early = one(
+          "SELECT h.id FROM holds h LEFT JOIN timeline t ON t.hold=h.id JOIN attempts a ON a.campaign=h.campaign AND a.user=h.user WHERE h.user=? AND h.channel=? AND h.kind='sub' AND a.since<=? AND (h.status='pending' OR (h.status='paid' AND t.stamp>?))",
+          user,
+          channel,
+          change.date,
+          Date.now() - 7 * day,
+        );
+        if (
+          early &&
+          change.new_chat_member.status === "left" &&
+          (!change.from || change.from.id === user)
+        )
+          run(
+            "INSERT OR IGNORE INTO quick_exits VALUES(?,?,?)",
+            user,
+            channel,
+            Date.now(),
+          );
         run("INSERT OR IGNORE INTO exits VALUES(?,?)", user, channel);
       }
       const valid =
@@ -246,6 +275,16 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
         !one("SELECT 1 FROM holds WHERE user=? AND target=?", user, s.target),
       "Это задание уже отправлено или выполнено.",
     );
+    if (
+      id &&
+      s.kind === "sub" &&
+      path === "/start" &&
+      !one("SELECT 1 FROM attempts WHERE user=? AND campaign=?", user, id)
+    )
+      check(
+        !pauseUntil(user),
+        "Три ранние отписки за неделю. Новые задания на подписку временно недоступны.",
+      );
     if (id && s.kind === "sub")
       check(
         !one("SELECT 1 FROM exits WHERE user=? AND channel=?", user, c.channel),
@@ -371,6 +410,15 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
         return reject(id, "Администраторы обсуждения не участвуют.");
     }
     const m = await member(h.channel, h.user);
+    if (h.campaign && h.kind === "sub" && m.status === "left") {
+      run(
+        "INSERT OR IGNORE INTO quick_exits VALUES(?,?,?)",
+        h.user,
+        h.channel,
+        Date.now(),
+      );
+      run("INSERT OR IGNORE INTO exits VALUES(?,?)", h.user, h.channel);
+    }
     if ((h.kind === "sub" && !joined(m)) || (h.campaign && admin(m)))
       return reject(id, "Подписка не подтверждена или вы администратор.");
     transaction(() => {
@@ -447,6 +495,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     }
   }
   return {
+    pauseUntil,
     release,
     spec,
     event,

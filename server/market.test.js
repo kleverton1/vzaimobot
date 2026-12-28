@@ -259,6 +259,11 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0003" });
   assert.equal((await call(1, "state")).balance, 1);
   const fixture = new DatabaseSync(process.env.DB_PATH);
+  assert.ok(
+    fixture
+      .prepare("SELECT 1 FROM quick_exits WHERE user=? AND channel=?")
+      .get(winner.user, "-2"),
+  );
   t.after(() => fixture.close());
   fixture.exec("INSERT INTO awards VALUES(1,'boost-test',10)");
   const boost = { id: 5, cost: 10, nonce: "rise-0001" };
@@ -364,4 +369,41 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     /пять мест/,
   );
   assert.equal((await call(1, "state")).balance, 1002);
+
+  const renewed = await call(1, "publish", {
+    ...campaign,
+    qty: 1,
+    nonce: "extension-001",
+  });
+  const extension = {
+    id: renewed.campaigns[0].id,
+    qty: 2,
+    nonce: "extension-002",
+  };
+  assert.ok((await call(2, "extend", extension)).message);
+  assert.ok(
+    (await call(1, "extend", { ...extension, id: again.banners[0].id }))
+      .message,
+  );
+  assert.ok((await call(1, "extend", { ...extension, qty: 9999 })).message);
+  for (const x of await Promise.all([
+    call(1, "extend", extension),
+    call(1, "extend", extension),
+  ])) {
+    assert.equal(x.campaigns[0].qty, 3);
+    assert.equal(x.balance, 993);
+  }
+  fixture
+    .prepare(
+      "INSERT INTO quick_exits VALUES(98,'-10',?),(98,'-11',?),(98,'-12',?)",
+    )
+    .run(Date.now(), Date.now(), Date.now());
+  assert.ok((await call(98, "state")).subscriptionPause > Date.now());
+  assert.match((await call(98, "start", extension)).message, /отписки/);
+  offset += 7 * day;
+  assert.equal((await call(98, "state")).subscriptionPause, 0);
+  assert.equal((await call(1, "stop", extension)).balance, 1002);
+  assert.ok(
+    (await call(1, "extend", { ...extension, nonce: "extension-003" })).message,
+  );
 });

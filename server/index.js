@@ -150,6 +150,7 @@ async function verify(id, user) {
 }
 const active = "closed=0 AND paid<qty";
 db.exec(`
+CREATE TABLE IF NOT EXISTS extensions(owner INTEGER,nonce TEXT,campaign INTEGER,qty INTEGER,PRIMARY KEY(owner,nonce));
 CREATE TABLE IF NOT EXISTS reviews(channel TEXT PRIMARY KEY,status TEXT,description TEXT);
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY,user INTEGER,task INTEGER,channel TEXT,title TEXT,reason TEXT,body TEXT,created INTEGER,answer TEXT);
 CREATE INDEX IF NOT EXISTS tickets_user ON tickets(user,created);
@@ -520,6 +521,7 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    subscriptionPause: checks.pauseUntil(user),
     external: outside.list(user),
     community: social.profile(user),
     boosts: all(
@@ -923,7 +925,7 @@ async function action(path, user, data) {
       }
     });
   }
-  if (path === "/boost") {
+  if (path === "/boost" || path === "/extend") {
     requireThat(
       Number.isSafeInteger(id) &&
         typeof data.nonce === "string" &&
@@ -939,6 +941,49 @@ async function action(path, user, data) {
     const chat = await verify(campaign.channel, user);
     enforce(chat);
     transaction(() => {
+      social.guard(user);
+      if (path === "/extend") {
+        if (
+          one(
+            "SELECT 1 FROM extensions WHERE owner=? AND nonce=?",
+            user,
+            data.nonce,
+          )
+        )
+          return;
+        const c = one(
+          "SELECT * FROM campaigns WHERE id=? AND owner=? AND closed=0",
+          id,
+          user,
+        );
+        requireThat(
+          c &&
+            !one(
+              "SELECT 1 FROM campaigns WHERE channel=? AND id!=? AND " + active,
+              c.channel,
+              id,
+            ),
+          "Задание остановлено или у канала есть другое активное задание.",
+        );
+        const qty = data.qty;
+        requireThat(
+          Number.isSafeInteger(qty) && qty > 0 && qty <= 10000,
+          "Укажите от 1 до 10 000 действий.",
+        );
+        requireThat(
+          balance(user) >= c.price * qty,
+          "Недостаточно баллов для продления.",
+        );
+        run(
+          "INSERT INTO extensions VALUES(?,?,?,?)",
+          user,
+          data.nonce,
+          id,
+          qty,
+        );
+        run("UPDATE campaigns SET qty=qty+? WHERE id=?", qty, id);
+        return;
+      }
       if (
         one("SELECT id FROM boosts WHERE owner=? AND nonce=?", user, data.nonce)
       )
@@ -1079,6 +1124,7 @@ export const server = createServer(async (req, res) => {
         "/vip",
         "/start",
         "/boost",
+        "/extend",
         "/stop",
         "/check-subscription",
       ].includes(path)
