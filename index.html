@@ -489,6 +489,94 @@
       color: #5d3adb;
       font-weight: 700;
     }
+    header button {
+      margin-left: 0;
+      min-width: 32px;
+    }
+    #mode {
+      margin-left: auto;
+      font-size: 0;
+    }
+    #notices {
+      position: relative;
+    }
+    #notices.marked:after {
+      content: "";
+      position: absolute;
+      background: #fd5c67;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      right: 3px;
+      top: 7px;
+      box-shadow: 0 0 0 2px #f4f5fb;
+    }
+    .filters,
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .filters select {
+      min-width: 0;
+      font-size: 14px;
+      padding: 10px 6px;
+      border-color: #e4e3ef;
+      background: white;
+    }
+    .metrics {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin: 12px 0;
+    }
+    .metrics div {
+      padding: 10px 3px;
+      background: #f4f3ff;
+      text-align: center;
+      border-radius: 12px;
+      overflow-wrap: anywhere;
+    }
+    .metrics b {
+      display: block;
+      color: #5336ce;
+      font-size: 17px;
+    }
+    .metrics small {
+      font-size: 11px;
+    }
+    .progressCard {
+      margin-top: 16px;
+    }
+    .note {
+      padding: 11px 0;
+      border-bottom: 1px solid #e8eaf3;
+      margin: 0;
+    }
+    summary {
+      color: #5441c8;
+      font-weight: 600;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      dialog[open],
+      .feed,
+      .progressCard {
+        animation: appear 0.2s ease-out;
+      }
+      button {
+        transition:
+          background 0.16s,
+          transform 0.15s;
+      }
+      @keyframes appear {
+        from {
+          opacity: 0;
+          transform: translateY(5px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
@@ -496,6 +584,16 @@
       <span class="avatar" id="logo"></span
       ><span>Взаим<strong>ности</strong></span
       ><small id="mode"></small
+      ><button id="notices" data-act="notices" aria-label="Уведомления">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+        >
+          <path d="M5 10a7 7 0 0114 0v4l2 4H3l2-4zM10 21h4" />
+        </svg></button
       ><button aria-label="Как это работает" data-act="help" id="help"></button>
     </header>
     <section id="view" aria-live="polite">Загружаем задания…</section>
@@ -722,7 +820,253 @@
       );
     }
     const active = (c) => !c.closed && c.paid < c.qty;
+    let kindFilter = "all",
+      rewardFilter = 0;
+    const levels = ["Новичок", "Участник", "Надёжный"];
+    const statusTitle = {
+      pending: "В резерве",
+      rejected: "Отклонено",
+      paid: "Оплачено",
+    };
+    function metrics(items) {
+      return (
+        '<div class="metrics">' +
+        items
+          .map(
+            ([num, label]) =>
+              "<div><b>" +
+              esc(num) +
+              "</b><small>" +
+              esc(label) +
+              "</small></div>",
+          )
+          .join("") +
+        "</div>"
+      );
+    }
+    function filters() {
+      return (
+        '<div class="filters"><select aria-label="Тип задания" id="kindFilter">' +
+        Object.entries({
+          all: "Все задания",
+          sub: "Подписки",
+          comment: "Комментарии",
+          reaction: "Реакции",
+        })
+          .map(
+            ([v, l]) =>
+              '<option value="' +
+              v +
+              '" ' +
+              (kindFilter === v ? "selected" : "") +
+              ">" +
+              l +
+              "</option>",
+          )
+          .join("") +
+        '</select><select id="rewardFilter" aria-label="Минимальная награда">' +
+        [0, 2, 5, 10, 15, 20]
+          .map(
+            (v) =>
+              '<option value="' +
+              v +
+              '" ' +
+              (rewardFilter === v ? "selected" : "") +
+              ">" +
+              (v ? "От " + v + " Б" : "Любая награда") +
+              "</option>",
+          )
+          .join("") +
+        "</select></div>"
+      );
+    }
+    document.addEventListener("change", (e) => {
+      if (e.target.id === "kindFilter") kindFilter = e.target.value;
+      else if (e.target.id === "rewardFilter")
+        rewardFilter = Number(e.target.value);
+      else return;
+      render();
+    });
+    function progressCard() {
+      const c = state.community;
+      if (!c) return "";
+      const t = c.rating;
+      return (
+        '<article class="progressCard"><div class="row"><b class="grow">' +
+        levels[t.level] +
+        "</b><strong>Уровень " +
+        (1 + t.level) +
+        "</strong></div>" +
+        metrics([
+          [t.paid, "Оплачено"],
+          [t.owners, "Заказчиков"],
+          [t.limit, "Лимит заявок"],
+        ]) +
+        "<details><summary>Как повысить уровень</summary><p>Учитываем полностью оплаченные задания без стартового бонуса. Участник — от 3 заданий у 2 заказчиков и до 2 отказов за 30 дней. Надёжный — от 10 у 3 и до 1 отказа. Одновременно на проверке может быть 3, 8 или 20 заявок.</p></details>" +
+        btn("leaders", "Рейтинг участников", "soft") +
+        "</article>" +
+        "<article><b>Пригласите друзей</b><p>+2 Б за нового участника через сутки после регистрации, когда он получит полную оплату за задания у двух разных заказчиков. Задания вашей группы приглашённых не учитываются. До 5 наград за сутки.</p>" +
+        metrics([
+          [c.refs.invited, "Приглашено"],
+          [c.refs.rewarded, "Активных"],
+          [amount(c.refs.rewarded * 2), "Заработано"],
+        ]) +
+        btn("invite", "Пригласить друга") +
+        "</article>"
+      );
+    }
+    function inbox() {
+      const c = state.community;
+      show(
+        "Уведомления",
+        "<p>Начисления, проверки, выполненные задания и ответы поддержки.</p>" +
+          btn(
+            "notify",
+            c.notify
+              ? "Выключить сообщения в Telegram"
+              : "Включить сообщения в Telegram",
+            "soft",
+          ) +
+          (c.events
+            .map(
+              (n) =>
+                '<p class="note"><small>' +
+                when(n.created) +
+                "</small><br>" +
+                esc(n.body) +
+                "</p>",
+            )
+            .join("") || "<p>Здесь появятся новые события.</p>"),
+      );
+    }
+    function adminStats() {
+      const { summary: s, flagged, pairs, disputes } = state;
+      if (!s) return "";
+      return (
+        "<article><b>Обзор сервиса</b>" +
+        metrics([
+          [s.users, "Участников"],
+          [s.active, "Заданий"],
+          [s.paid, "Выполнено"],
+          [s.waiting, "Проверяются"],
+          [s.referrals, "Рефералов"],
+          [s.banned, "В блоке"],
+          [amount(s.issued), "Стартовые"],
+          [amount(s.reserved), "Заявки"],
+          [s.tickets, "Обращения"],
+        ]) +
+        '<form data-form="lookup"><label>Telegram ID<input type="text" inputmode="numeric" name="user" required pattern="[0-9]{1,16}" placeholder="Найти участника"></label><button class="soft">Проверить аккаунт</button></form></article>' +
+        "<details><summary>Чёрный список и сигналы · " +
+        flagged.length +
+        "</summary>" +
+        flagged
+          .map((x) =>
+            btn(
+              "user:" + x.user,
+              x.user +
+                " · " +
+                (x.blocked ? "Заблокирован" : x.fails + " отказов"),
+              "soft",
+            ),
+          )
+          .join("") +
+        "<p>Три и более отказа за 30 дней. Сигнал требует проверки.</p></details>" +
+        "<details><summary>Повторные пары · " +
+        pairs.length +
+        "</summary><p>От 3 заявок за неделю. Исполнитель → заказчик.</p>" +
+        pairs
+          .map((x) =>
+            btn(
+              "user:" + x.user,
+              x.user +
+                " → " +
+                x.owner +
+                " · " +
+                x.n +
+                " шт. · " +
+                amount(x.amount),
+              "soft",
+            ),
+          )
+          .join("") +
+        "</details>" +
+        "<h2>Потеря доступа · " +
+        disputes.length +
+        "</h2>" +
+        disputes
+          .map(
+            (x) =>
+              "<article><b>№" +
+              x.id +
+              " · " +
+              esc(x.title) +
+              "</b><p>Исполнитель " +
+              x.user +
+              " · " +
+              amount(x.price) +
+              "</p>" +
+              btn("pay:" + x.id, "Оплатить исполнителю") +
+              btn("refund:" + x.id, "Вернуть заказчику", "soft") +
+              "</article>",
+          )
+          .join("")
+      );
+    }
+    function account() {
+      const x = state.account;
+      show(
+        "Участник " + x.user,
+        metrics([
+          [amount(x.balance), "Баланс"],
+          [x.trust.paid, "Выполнено"],
+          [x.trust.failed, "Отказов"],
+        ]) +
+          (x.blocked ? "<p>Блокировка · " + esc(x.blocked) + "</p>" : "") +
+          x.recent
+            .map(
+              (h) =>
+                "<p>" +
+                esc(h.title) +
+                " · " +
+                statusTitle[h.status] +
+                " · " +
+                amount(h.price) +
+                "</p>",
+            )
+            .join("") +
+          x.actions
+            .map(
+              (d) => "<p>" + when(d.created) + " · " + esc(d.reason) + "</p>",
+            )
+            .join("") +
+          (x.user === state.user
+            ? ""
+            : btn(
+                (x.blocked ? "restore:" : "restrict:") + x.user,
+                x.blocked ? "Снять блокировку" : "Заблокировать",
+              )),
+      );
+    }
+    function growth(c) {
+      const v = state.community?.stats.find((x) => x.channel === c.id);
+      return (
+        "<details><summary>Статистика подписок</summary>" +
+        metrics([
+          [v?.verified || 0, "Оплачено"],
+          [v?.departed || 0, "Ушли"],
+          [(v?.verified || 0) - (v?.departed || 0), "Без выхода"],
+        ]) +
+        "<p>Только подписки по заданиям. Учитываем выходы, которые зафиксировал бот.</p>" +
+        btn("audience:" + c.id, "Проверить аудиторию", "soft") +
+        "</details>"
+      );
+    }
     function render() {
+      $("#notices").classList.toggle(
+        "marked",
+        !!state.community?.events?.some((n) => !n.seen),
+      );
+
       $("nav").innerHTML = Object.entries(sections)
         .map(
           ([k, t]) =>
@@ -752,6 +1096,13 @@
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
           listing(tasks);
+        if (state.community?.blocked)
+          view.innerHTML =
+            "<article><b>Доступ ограничен</b><p>" +
+            esc(state.community.blocked) +
+            "</p>" +
+            btn("support", "Связаться с поддержкой") +
+            "</article>";
       }
       if (page === "channels") {
         view.innerHTML =
@@ -761,18 +1112,19 @@
             ? "<p>Выберите канал для продвижения.</p>"
             : "<p>Подключите публичный канал, где вы владелец или администратор.</p>") +
           channels
-            .map((c) =>
-              card(
-                c.title,
-                "@" + c.handle,
-                c.status && c.status !== "approved"
-                  ? "<p>" + labels[c.status] + "</p>"
-                  : campaigns.some((x) => x.channel === c.id && active(x))
-                    ? btn("ads", "Смотреть результаты", "soft")
-                    : btn("create:" + c.id, "Создать задание", "soft"),
-                "",
-                c.id,
-              ),
+            .map(
+              (c) =>
+                card(
+                  c.title,
+                  "@" + c.handle,
+                  c.status && c.status !== "approved"
+                    ? "<p>" + labels[c.status] + "</p>"
+                    : campaigns.some((x) => x.channel === c.id && active(x))
+                      ? btn("ads", "Смотреть результаты", "soft")
+                      : btn("create:" + c.id, "Создать задание", "soft"),
+                  "",
+                  c.id,
+                ) + growth(c),
             )
             .join("") +
           (channels.length
@@ -839,6 +1191,7 @@
         view.innerHTML =
           heading +
           wallet +
+          progressCard() +
           '<article style="margin-top:16px"><b>' +
           esc(tg.initDataUnsafe?.user?.first_name || "Ваш профиль") +
           "</b><p>Выполнено заданий · " +
@@ -867,6 +1220,8 @@
         esc(t.reason) +
         "</b><p>" +
         esc(t.title || "Обращение") +
+        " · ID " +
+        t.user +
         " · " +
         new Date(t.created).toLocaleString("ru") +
         "</p><p>" +
@@ -906,6 +1261,7 @@
         '<div class="row task-heading"><h1>Модерация</h1>' +
         btn("admin", "Обновить", "refresh-tasks") +
         "</div>" +
+        adminStats() +
         proofPanel() +
         "<h2>Жалобы и обращения</h2>" +
         (inbox
@@ -953,6 +1309,11 @@
       r.due <= now() &&
       (r.kind !== "comment" || r.tenths > 0);
     function listing(tasks) {
+      tasks = tasks.filter(
+        (t) =>
+          (kindFilter === "all" || (t.kind || "sub") === kindFilter) &&
+          t.price >= rewardFilter,
+      );
       const rows = state.reports || [];
       const ready = rows.filter(readyForCheck).length;
       const tabs =
@@ -973,6 +1334,7 @@
         );
       return (
         tabs +
+        filters() +
         (tasks.length
           ? '<article class="feed">' +
             tasks
@@ -1119,6 +1481,142 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "audience") {
+        await api("audience", { channel: value });
+        const x = state.audience;
+        return show(
+          "Аудитория",
+          metrics([
+            [x.total, "Подписчики"],
+            [(x.delta > 0 ? "+" : "") + x.delta, "Изменение"],
+          ]) +
+            "<p>Все подписчики канала. Сравнение с первым замером " +
+            when(x.since) +
+            ", включая органический рост.</p>",
+        );
+      }
+      if (key === "leaders") {
+        await api("leaders");
+        return show(
+          "Топ участников",
+          "<p>По числу полностью оплаченных заданий без стартового бонуса.</p>" +
+            (state.leaders
+              .map(
+                (x, i) =>
+                  '<div class="row note"><strong>' +
+                  (i + 1) +
+                  '</strong><b class="grow">' +
+                  esc(x.alias) +
+                  "</b>" +
+                  x.total +
+                  "</div>",
+              )
+              .join("") || "<p>Пока нет участников с оплатой.</p>"),
+        );
+      }
+      if (key === "invite") {
+        const link =
+          "https://t.me/vzaimobot_dev_bot?start=ref_" + state.community.code;
+        return show(
+          "Пригласить друга",
+          '<p>Друг должен впервые открыть бота по вашей ссылке и нажать «Старт».</p><input readonly aria-label="Ссылка приглашения" value="' +
+            link +
+            '">' +
+            btn("share", "Поделиться в Telegram") +
+            btn("copy", "Копировать ссылку", "soft"),
+        );
+      }
+      if (key === "copy") {
+        const input = $("#body input");
+        input.select();
+        try {
+          await navigator.clipboard.writeText(input.value);
+          $("#body [data-act=copy]").textContent = "Ссылка скопирована";
+        } catch {
+          $("#err").textContent = "Скопируйте выделенную ссылку.";
+        }
+        return;
+      }
+      if (key === "share")
+        return tg.openTelegramLink(
+          "https://t.me/share/url?url=" +
+            encodeURIComponent($("#body input").value),
+        );
+      if (key === "notices" || key === "notify") {
+        if (
+          key === "notify" &&
+          !state.community.notify &&
+          tg.requestWriteAccess &&
+          tg.isVersionAtLeast?.("6.9")
+        ) {
+          const allowed = await new Promise((resolve) =>
+            tg.requestWriteAccess(resolve),
+          );
+          if (!allowed)
+            throw Error("Telegram не разрешил боту отправлять сообщения.");
+        }
+        await api(
+          "notices",
+          key === "notify"
+            ? { notify: !state.community.notify }
+            : { seen: true },
+        );
+        return inbox();
+      }
+      if (key === "lookup" || key === "user") {
+        await api("admin", {
+          subject: key === "lookup" ? Number(form.elements.user.value) : id,
+        });
+        adminView();
+        return account();
+      }
+      if (["restrict", "restore", "pay", "refund"].includes(key)) {
+        const title = {
+          restrict: "Заблокировать",
+          restore: "Разблокировать",
+          pay: "Оплатить заявку",
+          refund: "Вернуть резерв",
+        }[key];
+        return show(
+          title + " №" + id,
+          '<form data-form="decision:' +
+            id +
+            '"><input type="hidden" name="act" value="' +
+            key +
+            '"><label>Причина решения<textarea name="reason" minlength="5" maxlength="300" required></textarea></label><button class="primary">Подтвердить решение</button></form>',
+        );
+      }
+      if (key === "decision") {
+        const op = form.elements.act.value;
+        await api("admin", {
+          reason: form.elements.reason.value,
+          ...(["restrict", "restore"].includes(op)
+            ? { subject: id, operation: op === "restrict" ? "ban" : "unban" }
+            : { resolve: id, resolveAs: op }),
+        });
+        modal.close();
+        adminView();
+        return;
+      }
+      if (key === "buy" && state.community?.stars) {
+        const { stars, points } = state.community.stars;
+        return show(
+          "Купить баллы",
+          "<p>" +
+            amount(points) +
+            " за " +
+            stars +
+            " Telegram Stars. По вопросам платежа напишите в поддержку в профиле.</p>" +
+            btn("invoice", "Перейти к оплате"),
+        );
+      }
+      if (key === "invoice") {
+        await api("invoice");
+        modal.close();
+        return tg.openInvoice(state.invoice, () =>
+          setTimeout(() => run("refresh"), 1200),
+        );
+      }
       if (key === "available" || key === "completed") {
         completed = key === "completed";
         modal.close();
@@ -1317,6 +1815,13 @@
           "<b>Доступно " +
             state.balance +
             " Б</b>" +
+            (state.community
+              ? "<p>За друзей · +" +
+                amount(state.community.refs.rewarded * 2) +
+                " · Покупки · +" +
+                amount(state.community.purchased) +
+                "</p>"
+              : "") +
             (state.reports || [])
               .filter((r) => r.status === "pending" && r.tenths)
               .map(
@@ -1446,9 +1951,9 @@
             state.balance +
             ' Б</p><form data-form="publish:' +
             value +
-            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div><p>30% после подтверждения, 70% после повторной проверки через 24 часа.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
+            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div><p>30% после подтверждения, 70% после повторной проверки через 24 часа.</p><label>Баллы за действие (1–20)<input type="number" inputmode="numeric" name="price" value="' +
             Math.min(2, Math.floor(state.balance)) +
-            '" min="1" max="10000" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
+            '" min="1" max="20" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
         );
         const f = $("form");
         f.dataset.nonce = crypto.randomUUID();

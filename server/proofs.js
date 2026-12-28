@@ -1,5 +1,7 @@
 // SQLite stores only matched evidence. Never persist general discussion traffic.
 export function proofs({
+  guard,
+  limit,
   db,
   one,
   all,
@@ -14,6 +16,7 @@ export function proofs({
 }) {
   const day = 86400000;
   db.exec(`
+CREATE TABLE IF NOT EXISTS deferred(hold INTEGER PRIMARY KEY,retry INTEGER);
 CREATE TABLE IF NOT EXISTS specs(campaign INTEGER PRIMARY KEY,kind TEXT,target TEXT,post INTEGER,room TEXT,root INTEGER);
 CREATE TABLE IF NOT EXISTS threads(channel TEXT,post INTEGER,room TEXT,root INTEGER,PRIMARY KEY(channel,post));
 CREATE TABLE IF NOT EXISTS attempts(user INTEGER,campaign INTEGER,since INTEGER,stamp INTEGER DEFAULT 0,valid INTEGER DEFAULT 0,body TEXT,message INTEGER,PRIMARY KEY(user,campaign));
@@ -121,7 +124,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
       const key = String(update.my_chat_member.chat.id);
       transaction(() => {
         run(
-          "UPDATE holds SET status='rejected',reason='Бот потерял права проверки' WHERE status='pending' AND (channel=? OR campaign IN (SELECT campaign FROM specs WHERE room=?))",
+          "INSERT OR IGNORE INTO lost SELECT id,unixepoch()*1000 FROM holds WHERE status='pending' AND (channel=? OR campaign IN (SELECT campaign FROM specs WHERE room=?))",
           key,
           key,
         );
@@ -263,6 +266,8 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
         "Администраторы обсуждения не участвуют.",
       );
     }
+    guard(user);
+    if (id) guard(c.owner);
     if (path === "/start") {
       if (
         id &&
@@ -283,6 +288,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     if (s.kind === "sub")
       check(joined(m), "Telegram пока не подтвердил подписку.");
     transaction(() => {
+      limit(user, c);
       if (id) {
         const proof = one(
           "SELECT * FROM attempts WHERE user=? AND campaign=?",
@@ -330,6 +336,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
   async function settle(id, user, moderator, reason) {
     const h = one(reports + " WHERE h.id=? AND h.status='pending'", id);
     check(h, "Заявка уже обработана.");
+    guard(h.user);
     check(
       moderator
         ? h.kind === "comment" && user !== h.user && !h.tenths
@@ -354,6 +361,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     if ((h.kind === "sub" && !joined(m)) || (h.campaign && admin(m)))
       return reject(id, "Подписка не подтверждена или вы администратор.");
     transaction(() => {
+      guard(h.user);
       if (h.campaign) {
         check(
           one(
@@ -407,13 +415,18 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     running = true;
     try {
       for (const row of all(
-        "SELECT id,user FROM holds WHERE status='pending' AND kind!='comment' AND NOT EXISTS(SELECT 1 FROM splits WHERE hold=holds.id) AND due<=? ORDER BY due LIMIT 5",
+        "SELECT id,user FROM holds WHERE status='pending' AND kind!='comment' AND NOT EXISTS(SELECT 1 FROM splits WHERE hold=holds.id) AND due<=? AND NOT EXISTS(SELECT 1 FROM deferred WHERE hold=holds.id AND retry>?) ORDER BY due LIMIT 5",
+        Date.now(),
         Date.now(),
       )) {
         try {
           await settle(row.id, row.user, false);
         } catch {
-          /* Telegram or moderation unavailable: keep funds reserved. */
+          run(
+            "INSERT OR REPLACE INTO deferred VALUES(?,?)",
+            row.id,
+            Date.now() + 300000,
+          );
         }
       }
     } finally {

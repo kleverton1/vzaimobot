@@ -1,3 +1,4 @@
+import { community } from "./community.js";
 import { proofs } from "./proofs.js";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -104,7 +105,9 @@ function balance(user) {
     "SELECT coalesce(sum(cost),0) n FROM boosts WHERE owner=?",
     user,
   ).n;
-  return ((credits - reserved - fees) * 10 + advances) / 10;
+  return (
+    ((credits + social.extra(user) - reserved - fees) * 10 + advances) / 10
+  );
 }
 const member = (id, user) =>
   telegram("getChatMember", { chat_id: id, user_id: user });
@@ -145,7 +148,14 @@ export async function loadOwner() {
   const admins = await telegram("getChatAdministrators", {
     chat_id: CHANNEL_ID,
   });
-  panelOwner = admins.find((x) => x.status === "creator")?.user.id;
+  const owner = admins.find((x) => x.status === "creator")?.user.id;
+  if (owner)
+    run("INSERT OR IGNORE INTO settings VALUES('admin',?)", String(owner));
+  panelOwner =
+    owner &&
+    String(owner) === one("SELECT value FROM settings WHERE key='admin'")?.value
+      ? owner
+      : undefined;
   console.log("Moderator identified:", Number.isSafeInteger(panelOwner));
 }
 function forbidden(chat) {
@@ -203,7 +213,10 @@ function enforce(chat) {
   }
   requireThat(row?.status === "approved", "Канал ещё не одобрен.");
 }
+let social;
 const checks = proofs({
+  guard: (user) => social.guard(user),
+  limit: (user, c) => social.limit(user, c),
   db,
   one,
   all,
@@ -216,6 +229,22 @@ const checks = proofs({
   joined,
   forbidden,
 });
+social = community({ db, one, all, run, transaction, requireThat, telegram });
+const limits = new Map();
+function throttle(user, path) {
+  const key = user + ":" + path,
+    now = Date.now();
+  const row = limits.get(key);
+  if (!row || row.until < now)
+    limits.set(key, { until: now + 60000, count: 1 });
+  else
+    requireThat(
+      ++row.count <= (path === "/picker" ? 3 : 25),
+      "Много запросов. Повторите через минуту.",
+    );
+  if (limits.size > 1000)
+    for (const [k, v] of limits) if (v.until < now) limits.delete(k);
+}
 async function moderation(path, user, d) {
   if (path === "/ticket") {
     const task = d.task ?? null;
@@ -273,6 +302,52 @@ async function moderation(path, user, d) {
       user === panelOwner && (await member(seed.id, user)).status === "creator",
       "Нет доступа.",
     );
+    if (d.resolve) {
+      const h = one(
+        "SELECT h.* FROM lost l JOIN holds h ON h.id=l.hold WHERE h.id=? AND h.status='pending'",
+        d.resolve,
+      );
+      requireThat(
+        h &&
+          h.user !== user &&
+          one("SELECT owner FROM campaigns WHERE id=?", h.campaign)?.owner !==
+            user,
+        "Заявка недоступна для разбора.",
+      );
+      const reason = String(d.reason || "").trim();
+      requireThat(
+        reason.length >= 5 && reason.length <= 300,
+        "Укажите причину.",
+      );
+      transaction(() => {
+        if (d.resolveAs === "pay") {
+          if (h.campaign)
+            requireThat(
+              run(
+                "UPDATE campaigns SET paid=paid+1 WHERE id=? AND paid<qty",
+                h.campaign,
+              ).changes,
+              "Лимит исчерпан.",
+            );
+          run("UPDATE holds SET status='paid' WHERE id=?", h.id);
+          run("INSERT INTO awards VALUES(?,?,?)", h.user, h.target, h.price);
+        } else {
+          requireThat(d.resolveAs === "refund", "Выберите решение.");
+          run(
+            "UPDATE holds SET status='rejected',reason=? WHERE id=?",
+            reason,
+            h.id,
+          );
+        }
+        run(
+          "INSERT INTO decisions(owner,subject,reason,created) VALUES(?,?,?,?)",
+          user,
+          h.user,
+          "№" + h.id + " " + d.resolveAs + " · " + reason,
+          Date.now(),
+        );
+      });
+    }
     if (d.proof) await checks.settle(d.proof, user, true, d.reject);
     else if (d.answer !== undefined) {
       const text = String(d.answer).trim();
@@ -312,6 +387,7 @@ async function moderation(path, user, d) {
       }
     }
     return {
+      ...social.moderate(user, d, balance),
       proofs: checks.queue(),
       queue: all(
         "SELECT h.*,r.status,r.description FROM channels h JOIN reviews r ON r.channel=h.id ORDER BY r.status='pending' DESC,h.rowid DESC",
@@ -339,11 +415,15 @@ function snapshot(user) {
     `SELECT (SELECT max(id) FROM boosts WHERE campaign=c.id AND expires>?) AS boosted,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
  EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
  FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active} AND c.owner!=?
+ AND NOT EXISTS(SELECT 1 FROM people WHERE user=c.owner AND blocked IS NOT NULL)
+ AND NOT EXISTS(SELECT 1 FROM people WHERE (user=c.owner AND inviter=?) OR (user=? AND inviter=c.owner))
  AND c.qty>c.paid+(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending')
  AND NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
  AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)
  ORDER BY boosted DESC,c.price DESC,c.id DESC`,
     Date.now(),
+    user,
+    user,
     user,
     user,
     user,
@@ -371,6 +451,7 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    community: social.profile(user),
     boosts: all(
       "SELECT campaign,cost,expires FROM boosts WHERE owner=? ORDER BY id DESC",
       user,
@@ -411,6 +492,7 @@ async function configure() {
       "message_reaction",
       "chat_member",
       "my_chat_member",
+      "pre_checkout_query",
     ],
   });
   const current = await telegram("getWebhookInfo");
@@ -469,6 +551,22 @@ async function choose(user) {
 async function receive(m) {
   if (m?.chat?.type !== "private" || !m.from || m.chat.id !== m.from.id) return;
   const user = m.from.id;
+  const ref = /^\/start ref_([a-f0-9]{16})$/.exec(m.text || "");
+  if (ref || m.text === "/start" || m.text === "/paysupport") {
+    social.join(user, ref?.[1]);
+    return reply(
+      user,
+      m.text === "/paysupport"
+        ? "В профиле выберите «Написать в поддержку» и укажите номер платежа."
+        : "Добро пожаловать во Взаимности! Выполняйте задания и продвигайте свой канал.",
+      {
+        inline_keyboard: [
+          [{ text: "Открыть Взаимности", web_app: { url: appUrl } }],
+        ],
+      },
+    );
+  }
+  if (one("SELECT blocked FROM people WHERE user=?", user)?.blocked) return;
   if (m.text === "/start choose" || m.text === "/channel") return choose(user);
   const shared = m.chat_shared;
   if (
@@ -567,7 +665,45 @@ async function register(id, user) {
 async function action(path, user, data) {
   seed ??= await telegram("getChat");
   const id = data.id ?? 0;
+  social.join(user);
+  if (!["/state", "/ticket", "/stop", "/notices", "/admin"].includes(path))
+    social.guard(user);
+  if (!["/state", "/admin"].includes(path)) throttle(user, path);
+  if (path === "/publish")
+    requireThat(data.price <= 20, "Максимальная награда — 20 Б.");
+  if (path === "/notices") {
+    if (typeof data.notify === "boolean") {
+      run("UPDATE people SET notify=? WHERE user=?", +data.notify, user);
+      if (!data.notify)
+        run("UPDATE events SET delivery=2 WHERE user=? AND delivery=1", user);
+    }
+    if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
+  }
   const panel = await moderation(path, user, data);
+  if (path === "/audience") {
+    requireThat(
+      one("SELECT id FROM channels WHERE owner=? AND id=?", user, data.channel),
+      "Выберите свой канал.",
+    );
+    const total = await telegram("getChatMemberCount", {
+      chat_id: data.channel,
+    });
+    requireThat(Number.isSafeInteger(total), "Нет доступа к статистике.");
+    run(
+      "INSERT OR IGNORE INTO audience VALUES(?,?,?)",
+      data.channel,
+      total,
+      Date.now(),
+    );
+    const { initial, since } = one(
+      "SELECT * FROM audience WHERE channel=?",
+      data.channel,
+    );
+    panel.audience = { total, delta: total - initial, since };
+  }
+  if (path === "/leaders") panel.leaders = social.leaderboard(user);
+  if (path === "/invoice") panel.invoice = await social.invoice(user);
+  if (path === "/state" || path === "/collect") social.referral(user);
   if (
     path === "/start" &&
     user === panelOwner &&
@@ -709,6 +845,7 @@ async function action(path, user, data) {
     subscribed = true;
   }
   if (path === "/collect") await checks.settle(id, user, false);
+  if (path === "/collect") social.referral(user);
   const result = {
     ...snapshot(user),
     ...panel,
@@ -746,6 +883,7 @@ export const server = createServer(async (req, res) => {
         if (raw.length > 65536) return send({}, 413);
       }
       const update = JSON.parse(raw);
+      if (await social.payment(update)) return send({ ok: true });
       checks.event(update, seed);
       await receive(update.message);
       return send({ ok: true });
@@ -764,6 +902,10 @@ export const server = createServer(async (req, res) => {
       ![
         "/state",
         "/collect",
+        "/notices",
+        "/audience",
+        "/leaders",
+        "/invoice",
         "/admin",
         "/ticket",
         "/picker",
@@ -811,6 +953,10 @@ if (!demo && PORT !== "0")
   configure().catch(() => console.warn("Channel picker unavailable"));
 
 if (!demo && PORT !== "0") {
+  setInterval(
+    () => social.deliver().catch(() => console.warn("Delivery delayed")),
+    30000,
+  ).unref();
   setInterval(
     () => checks.release().catch(() => console.warn("Settlement deferred")),
     60000,
