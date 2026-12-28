@@ -288,7 +288,7 @@ function throttle(user, path) {
   if (limits.size > 1000)
     for (const [k, v] of limits) if (v.until < now) limits.delete(k);
 }
-async function moderation(path, user, d) {
+async function moderation(path, user, d, mailId) {
   if (path === "/ticket") {
     const task = d.task ?? null;
     const body = String(d.body ?? "").trim();
@@ -346,6 +346,12 @@ async function moderation(path, user, d) {
       user === panelOwner && (await member(seed.id, user)).status === "creator",
       "Нет доступа.",
     );
+    const current = () =>
+      requireThat(
+        !mailId || one("SELECT 1 FROM moderator_mail WHERE id=?", mailId),
+        "Заявка уже обработана.",
+      );
+    current();
     if (d.resolve) {
       const h = one(
         "SELECT h.* FROM lost l JOIN holds h ON h.id=l.hold WHERE h.id=? AND h.status='pending'",
@@ -414,6 +420,7 @@ async function moderation(path, user, d) {
         review({ ...c, username: c.handle }, "blocked");
       else {
         const chat = await verify(c.id, c.owner);
+        current();
         requireThat(!forbidden(chat), rules);
         const r = one("SELECT * FROM reviews WHERE channel=?", c.id);
         if (
@@ -555,6 +562,150 @@ function snapshot(user) {
   };
 }
 const appUrl = "https://vzaimobot-production.up.railway.app/";
+// Keep delivery state across restarts. A new review of the same channel gets a new button ID.
+db.exec(`
+CREATE TABLE IF NOT EXISTS moderator_mail(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, ref TEXT, sent INTEGER DEFAULT 0, retry INTEGER DEFAULT 0,
+ UNIQUE(kind,ref));
+CREATE TRIGGER IF NOT EXISTS channel_mail AFTER INSERT ON reviews BEGIN
+ DELETE FROM moderator_mail WHERE kind='channel' AND ref=NEW.channel AND NEW.status!='pending';
+ INSERT OR IGNORE INTO moderator_mail(kind,ref) SELECT 'channel',NEW.channel WHERE NEW.status='pending';
+END;
+CREATE TRIGGER IF NOT EXISTS share_mail AFTER INSERT ON shares WHEN NEW.status='review' BEGIN
+ INSERT INTO moderator_mail(kind,ref) VALUES('share',NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS close_share_mail AFTER UPDATE OF status ON shares WHEN NEW.status!='review' BEGIN
+ DELETE FROM moderator_mail WHERE kind='share' AND ref=CAST(NEW.id AS TEXT);
+END;
+CREATE TRIGGER IF NOT EXISTS ticket_mail AFTER INSERT ON tickets BEGIN
+ INSERT INTO moderator_mail(kind,ref) VALUES('ticket',NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS close_ticket_mail AFTER UPDATE OF answer ON tickets WHEN NEW.answer IS NOT NULL BEGIN
+ DELETE FROM moderator_mail WHERE kind='ticket' AND ref=CAST(NEW.id AS TEXT);
+END;
+INSERT OR IGNORE INTO moderator_mail(kind,ref) SELECT 'ticket',id FROM tickets WHERE answer IS NULL;
+INSERT OR IGNORE INTO moderator_mail(kind,ref) SELECT 'share',id FROM shares WHERE status='review';
+INSERT OR IGNORE INTO moderator_mail(kind,ref) SELECT 'channel',channel FROM reviews WHERE status='pending';
+`);
+const openPanel = [
+  { text: "Открыть админку", web_app: { url: appUrl + "?page=admin" } },
+];
+let mailing = false;
+export async function deliverModerator() {
+  const owner = panelOwner;
+  if (mailing || !owner || !seed) return;
+  mailing = true;
+  try {
+    const row = one(
+      "SELECT * FROM moderator_mail WHERE sent=0 AND retry<=? ORDER BY id LIMIT 1",
+      Date.now(),
+    );
+    if (
+      !row ||
+      (await member(seed.id, owner)).status !== "creator" ||
+      panelOwner !== owner
+    )
+      return;
+    const { id, kind, ref } = row;
+    run("UPDATE moderator_mail SET retry=? WHERE id=?", Date.now() + 60000, id);
+    if (!one("SELECT 1 FROM moderator_mail WHERE id=?", id)) return;
+    let text;
+    const keyboard = [];
+    if (kind === "ticket") {
+      const t = one("SELECT * FROM tickets WHERE id=? AND answer IS NULL", ref);
+      if (!t) return;
+      text =
+        (t.task != null ? "🚨 Жалоба" : "💬 Обращение") +
+        " №" +
+        ref +
+        " · ID " +
+        t.user +
+        "\n" +
+        [t.title, t.reason, t.body].filter(Boolean).join("\n");
+    } else {
+      const channel = kind === "channel";
+      const item = channel
+        ? one("SELECT * FROM channels WHERE id=?", ref)
+        : one("SELECT * FROM shares WHERE id=? AND status='review'", ref);
+      if (!item) return;
+      text =
+        (channel
+          ? "📢 Канал на проверке"
+          : "📝 Размещение №" + ref + " · " + item.net + " · " + item.kind) +
+        "\n" +
+        item.title +
+        "\nID " +
+        item.owner;
+      keyboard.push([
+        {
+          text: channel ? "Посмотреть канал" : "Проверить ссылку",
+          url: channel ? "https://t.me/" + item.handle : item.url,
+        },
+      ]);
+      keyboard.push([
+        { text: "✅ Одобрить", callback_data: "mod:y:" + id },
+        {
+          text: channel ? "⛔ Заблокировать" : "❌ Отклонить",
+          callback_data: "mod:n:" + id,
+        },
+      ]);
+    }
+    await telegram("sendMessage", {
+      chat_id: owner,
+      text,
+      reply_markup: { inline_keyboard: [...keyboard, openPanel] },
+    });
+    run("UPDATE moderator_mail SET sent=1 WHERE id=?", id);
+  } finally {
+    mailing = false;
+  }
+}
+async function moderatorClick(q) {
+  let text = "Нет доступа.";
+  try {
+    const m = /^mod:([yn]):(\d+)$/.exec(q.data || "");
+    const owner = panelOwner;
+    if (
+      !m ||
+      !owner ||
+      q.from?.id !== owner ||
+      q.message?.chat?.type !== "private" ||
+      q.message.chat.id !== owner
+    )
+      return;
+    const id = Number(m[2]);
+    const row = one(
+      "SELECT * FROM moderator_mail WHERE id=? AND kind IN ('channel','share')",
+      id,
+    );
+    if (!row) {
+      text = "Заявка уже обработана.";
+      return;
+    }
+    const yes = m[1] === "y",
+      channel = row.kind === "channel";
+    const d = channel
+      ? { channel: row.ref, status: yes ? "approved" : "blocked" }
+      : { share: { id: Number(row.ref), approve: yes } };
+    await moderation("/admin", owner, d, id);
+    text = yes ? "Одобрено" : channel ? "Канал заблокирован" : "Отклонено";
+    await telegram("editMessageText", {
+      chat_id: owner,
+      message_id: q.message.message_id,
+      text: q.message.text + "\n\n" + text,
+      reply_markup: { inline_keyboard: [openPanel] },
+    }).catch(() => {});
+  } catch (e) {
+    text = e.public
+      ? e.message
+      : "Не удалось проверить заявку. Откройте админку.";
+  } finally {
+    await telegram("answerCallbackQuery", {
+      callback_query_id: q.id,
+      text: text.slice(0, 195),
+    }).catch(() => {});
+  }
+}
 const secret = createHmac("sha256", BOT_TOKEN || "")
   .update("vzaimobot:chooser")
   .digest("hex");
@@ -576,6 +727,7 @@ async function configure() {
       "chat_member",
       "my_chat_member",
       "pre_checkout_query",
+      "callback_query",
     ],
   });
   const current = await telegram("getWebhookInfo");
@@ -741,6 +893,13 @@ async function register(id, user) {
     chat.title,
     chat.username,
   );
+  if (
+    prior?.status === "pending" &&
+    existing?.title === chat.title &&
+    existing.handle === chat.username &&
+    prior.description === (chat.description || "")
+  )
+    return chat;
   if (prior?.status !== "approved") review(chat, "pending");
   else enforce(chat);
   return chat;
@@ -1113,6 +1272,10 @@ export const server = createServer(async (req, res) => {
         if (raw.length > 65536) return send({}, 413);
       }
       const update = JSON.parse(raw);
+      if (update.callback_query) {
+        await moderatorClick(update.callback_query);
+        return send({ ok: true });
+      }
       if (await social.payment(update)) return send({ ok: true });
       checks.event(update, seed);
       await receive(update.message);
@@ -1204,6 +1367,13 @@ if (!demo && PORT !== "0") {
   setInterval(
     () => checks.release().catch(() => console.warn("Settlement deferred")),
     60000,
+  ).unref();
+  setInterval(
+    () =>
+      deliverModerator().catch(() =>
+        console.warn("Moderator delivery delayed"),
+      ),
+    5000,
   ).unref();
   loadOwner().catch(() => console.warn("Moderator unavailable"));
   if (PORT !== "0")

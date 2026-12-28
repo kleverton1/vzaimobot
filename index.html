@@ -3627,7 +3627,13 @@
       tg = window.Telegram?.WebApp;
       tg?.ready();
       tg?.expand();
-      run("refresh");
+      run("refresh").then(() => {
+        if (
+          state?.moderator &&
+          new URLSearchParams(location.search).get("page") === "admin"
+        )
+          run("admin");
+      });
     });
   </script>
 </html>

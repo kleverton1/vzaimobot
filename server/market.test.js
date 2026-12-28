@@ -14,9 +14,10 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     DB_PATH: pathJoin(dir, "test.db"),
     PORT: "0",
   });
-  const { server } = await import("./index.js");
+  const { server, deliverModerator } = await import("./index.js");
   t.after(() => server.close());
   const request = fetch;
+  const mail = [];
   const joined = new Set();
   let subscribed = false;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
@@ -27,6 +28,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
           result: [{ status: "creator", user: { id: 5 } }],
         }),
       };
+    if (url.endsWith("sendMessage")) mail.push(JSON.parse(opts.body));
     const { chat_id, user_id } = JSON.parse(opts.body);
     if (chat_id === "@vzainosti" && user_id !== 99)
       return {
@@ -137,9 +139,38 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     10,
   );
   assert.ok((await call(1, "publish", campaign)).message);
-  await call(5, "admin", { channel: "-2", status: "approved" });
+  async function press(data, user = 5) {
+    await event({
+      callback_query: {
+        id: "example",
+        from: { id: user },
+        message: {
+          chat: { id: user, type: "private" },
+          message_id: 1,
+          text: "Test",
+        },
+        data,
+      },
+    });
+  }
+  await deliverModerator();
+  await deliverModerator();
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].chat_id, 5);
+  const buttons = mail[0].reply_markup.inline_keyboard[1];
+  await press(buttons[0].callback_data, 2);
+  assert.equal((await call(5, "admin")).queue[0].status, "pending");
+  await press(buttons[0].callback_data);
+  await press(buttons[1].callback_data);
+  assert.equal((await call(5, "admin")).queue[0].status, "approved");
   assert.equal((await call(1, "publish", campaign)).balance, 1);
   await call(2, "ticket", { task: 1, body: "test" });
+  await deliverModerator();
+  assert.match(mail.at(-1).text, /Жалоба/);
+  assert.match(
+    mail.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,
+    /page=admin/,
+  );
   assert.equal((await call(5, "admin")).inbox[0].title, "Test");
   await call(5, "admin", { id: 1, answer: "ok" });
   assert.equal((await call(2, "state")).tickets[0].answer, "ok");
@@ -279,6 +310,19 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       .get(winner.user, "-2"),
   );
   t.after(() => fixture.close());
+  await call(2, "ticket", { body: "help" });
+  await deliverModerator();
+  assert.match(mail.at(-1).text, /Обращение.*[\s\S]*help/);
+  fixture.exec(
+    "INSERT INTO shares(id,owner,net,kind,title,url) VALUES(88,1,'threads','like','Test','https://threads.net/@example')",
+  );
+  await deliverModerator();
+  assert.match(mail.at(-1).text, /Размещение/);
+  await press(mail.at(-1).reply_markup.inline_keyboard[1][1].callback_data);
+  assert.equal(
+    fixture.prepare("SELECT status FROM shares WHERE id=88").get().status,
+    "rejected",
+  );
   fixture.exec("INSERT INTO awards VALUES(1,'boost-test',10)");
   const boost = { id: 5, cost: 10, nonce: "rise-0001" };
   assert.ok((await call(2, "boost", boost)).message);
