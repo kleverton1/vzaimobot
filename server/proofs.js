@@ -332,7 +332,10 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
           s.kind,
           chat.title,
           c.price,
-          Date.now() + day,
+          Date.now() +
+            day *
+              (one("SELECT days FROM targeting WHERE campaign=?", id)?.days ||
+                1),
         ).changes,
         "Повторная заявка.",
       );
@@ -360,7 +363,7 @@ INSERT OR IGNORE INTO specs(campaign,kind,target) SELECT id,'sub',channel FROM c
     }
     const approve = moderator && h.tenths === 0;
     if (!approve)
-      check(Date.now() >= h.due, "Повторная проверка доступна через 24 часа.");
+      check(Date.now() >= h.due, "Срок повторной проверки ещё не наступил.");
     await botAdmin(h.channel);
     if (h.room) {
       await botAdmin(h.room);

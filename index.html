@@ -749,6 +749,66 @@
         animation: none;
       }
     }
+
+    .quick {
+      display: flex;
+      gap: 5px;
+      margin: 12px 0;
+      flex-wrap: wrap;
+    }
+    .chip {
+      background: #e8e4ff;
+      color: #5033c1;
+      font-size: 12px;
+      padding: 0 6px;
+      min-height: 37px;
+      flex: auto;
+    }
+    .tick {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 9px 0;
+    }
+    .tick input {
+      width: 20px;
+      height: 20px;
+      min-height: 0;
+      margin: 0;
+      accent-color: #6747eb;
+    }
+    .bars {
+      display: flex;
+      align-items: stretch;
+      gap: 3px;
+      height: 86px;
+      background: linear-gradient(
+        transparent 49%,
+        #e0deee 49%,
+        #e0deee 51%,
+        transparent 51%
+      );
+      margin-top: 8px;
+    }
+    .bars i {
+      position: relative;
+      flex: 1;
+      background: #7353ef;
+      border-radius: 4px;
+      align-self: flex-end;
+    }
+    .bars i[style*="top:"] {
+      align-self: flex-start;
+    }
+    .item.tint {
+      background: #f2ecff;
+      border-radius: 14px;
+      padding: 12px 6px;
+    }
+    #category {
+      margin: 0 0 10px;
+      font-size: 14px;
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
@@ -855,7 +915,7 @@
       ],
       [
         "Получите баллы",
-        "После подтверждения вы получите 30%. Через 24 часа откройте «Выполненные» и проверьте действие ещё раз для получения остальных 70%. Комментарии сначала проверяет модератор.",
+        "После подтверждения вы получите 30%. Через 1, 3 или 7 дней откройте «Выполненные» и проверьте действие ещё раз для получения остальных 70%. Комментарии сначала проверяет модератор.",
         "Баланс, покупка и история баллов",
       ],
       [
@@ -980,6 +1040,282 @@
         "</div>"
       );
     }
+    const topics = [
+      "Все темы",
+      "Игры",
+      "Бизнес и финансы",
+      "Автомобили",
+      "Спорт",
+      "Новости",
+      "Юмор",
+      "Кино",
+      "Технологии",
+      "Города и регионы",
+    ];
+    const choices = (values) =>
+      values
+        .map((t, i) => '<option value="' + i + '">' + t + "</option>")
+        .join("");
+    const topicSelect =
+      '<label>Тема<select name="topic">' +
+      choices(topics) +
+      "</select></label>";
+    const formats = {
+      10: "Подъём на сутки",
+      25: "Цветное выделение на сутки",
+      100: "Закрепление на 6 часов",
+      300: "Рекомендация на сутки",
+    };
+    let category = 0;
+    function toolsRow() {
+      const g = state.growth;
+      return (
+        '<div class="quick">' +
+        btn("calc", "Калькулятор", "chip") +
+        btn(
+          "exchange",
+          "Взаимопиар" + (g.inbox ? " · " + g.inbox : ""),
+          "chip",
+        ) +
+        btn("interests", "Интересы", "chip") +
+        "</div>"
+      );
+    }
+    function activity() {
+      const { stats: s, progress: p, winner: w } = state.growth;
+      return (
+        (w
+          ? '<article><small class="promoted">✦ Канал дня</small><b> ' +
+            esc(w.title) +
+            "</b>" +
+            btn("winner", "Открыть канал", "soft") +
+            "</article>"
+          : "") +
+        "<details><summary>Сегодня · " +
+        p.today +
+        " заданий оплачено</summary>" +
+        metrics([
+          [p.today, "Сегодня"],
+          [p.streak, "Дней подряд"],
+          [p.loyal, "Удержано 7 дней"],
+        ]) +
+        "<p>Первые 5 оплаченных заданий и одобренный канал — 5 Б. За 5 и 10 заданий за сутки — ещё 3 и 5 Б. Неделя без пропусков — 20 Б. За 10 подписок, сохранённых неделю после выплаты, — 10 Б.</p><p>Считаем полные выплаты с запуска программы, кроме стартового задания. Недельные бонусы однократные. Общий фонд — 200 Б в сутки, обновляется в 00:00 UTC. Для начисления откройте приложение в этот день.</p><b>Канал дня</b><p>За 10 выплат за сутки можно попасть на главную завтра. Выбираем случайно среди владельцев одобренных каналов с опытом у трёх заказчиков без отказов за 30 дней.</p></details><details><summary>Взаимности · " +
+        s.online +
+        " активны за 5 минут</summary>" +
+        metrics([
+          [s.users, "Участников"],
+          [s.channels, "Каналов"],
+          [s.done, "Выплат сегодня"],
+        ]) +
+        "</details>"
+      );
+    }
+    function calculator() {
+      show(
+        "План продвижения",
+        '<form id="plan"><label>Сколько нужно подписчиков?<input type="number" min="1" max="10000" value="100" name="qty" required></label><label>За подписку, Б<input name="price" type="number" min="2" max="5" required value="3"></label><output></output><button class="primary">Выбрать канал</button></form>' +
+          btn("tasks", "Заработать баллы", "soft"),
+      );
+      const f = $("#plan");
+      f.dataset.form = "plan";
+      f.oninput = () => {
+        const total =
+            Number(f.elements.qty.value) * Number(f.elements.price.value),
+          need = Math.max(0, total - state.balance);
+        f.querySelector("output").innerHTML = !f.checkValidity()
+          ? "Укажите от 1 до 10 000 подписок по 2–5 Б."
+          : '<article><small>Бюджет</small><h2 style="font-size:26px">' +
+            amount(total) +
+            "</h2>Доступно " +
+            amount(state.balance) +
+            "<p>" +
+            (need
+              ? "Нужно ещё " +
+                amount(need) +
+                " · примерно " +
+                Math.ceil(need / 5) +
+                " заданий по 5 Б после полной оплаты."
+              : "Баллов достаточно.") +
+            "</p></article>";
+      };
+      f.oninput();
+    }
+    let plan = null;
+    function exchange() {
+      const { offers, matches } = state.board,
+        mine = offers.filter((x) => x.own),
+        channels = state.channels.filter((x) => x.status === "approved");
+      const options = (arr) =>
+        arr
+          .map(
+            (x) =>
+              '<option value="' + esc(x.id) + '">' + esc(x.title) + "</option>",
+          )
+          .join("");
+      const rows = offers
+        .map((x) => {
+          const candidates = mine.filter(
+            (a) =>
+              a.size >= x.minimum &&
+              x.size >= a.minimum &&
+              !matches.some(
+                (m) =>
+                  (m.src === a.id && m.dst === x.id) ||
+                  (m.dst === a.id && m.src === x.id),
+              ),
+          );
+          return (
+            "<article><b>" +
+            esc(x.title) +
+            "</b><p>" +
+            topics[x.topic] +
+            " · " +
+            x.size +
+            " подписчиков<br>Ищет канал от " +
+            x.minimum +
+            "</p>" +
+            btn("peek:" + x.id, "@" + esc(x.handle), "soft") +
+            (x.own
+              ? btn("hide:" + x.id, "Снять анкету", "soft")
+              : candidates.length
+                ? '<form data-form="propose:' +
+                  x.id +
+                  '"><label>Предложить обмен от<select name="channel">' +
+                  options(candidates) +
+                  '</select></label><button class="primary">Предложить обмен</button></form>'
+                : "<p>Нет подходящей свободной анкеты.</p>") +
+            "</article>"
+          );
+        })
+        .join("");
+      show(
+        "Биржа взаимопиара",
+        "<p>Бесплатный обмен постами. Анкета видна 30 дней. Размер аудитории проверяем при публикации. Для связи укажите контакт в описании своего канала.</p>" +
+          (channels.length
+            ? '<details><summary>Разместить или обновить анкету</summary><form data-form="offer"><label>Канал<select name="channel">' +
+              options(channels) +
+              "</select></label>" +
+              topicSelect +
+              '<label>Минимум подписчиков у партнёра<input name="minimum" type="number" min="0" max="100000000" value="0" required></label><button class="primary">Опубликовать бесплатно</button></form></details>'
+            : btn("channels", "Подключить канал")) +
+          matches
+            .map(
+              (m) =>
+                "<article><small>" +
+                (m.sent ? "Исходящее" : "Входящее") +
+                "</small><br><b>" +
+                esc(m.sender) +
+                " → " +
+                esc(m.receiver) +
+                "</b><p>" +
+                {
+                  accept: "Принято. Свяжитесь по контактам канала.",
+                  decline: "Отклонено",
+                  pending: "Ожидает ответа",
+                }[m.status] +
+                "</p>" +
+                btn("partner:" + m.id, "Открыть канал партнёра", "soft") +
+                (!m.sent && m.status === "pending"
+                  ? btn("accept:" + m.id, "Принять") +
+                    btn("decline:" + m.id, "Отклонить", "soft")
+                  : "") +
+                "</article>",
+            )
+            .join("") +
+          "<h3>Анкеты · " +
+          offers.length +
+          "</h3>" +
+          (rows || "<p>Анкет пока нет. Разместите первую.</p>"),
+      );
+    }
+    function chart(c, v) {
+      const a = c.analytics;
+      const percent = (x, n) => (n ? Math.round((100 * x) / n) + "%" : "—");
+      const graph = (n) => {
+        const series = a.series.slice(-n),
+          peak = Math.max(1, ...series.map(Math.abs));
+        return (
+          '<div class="bars">' +
+          series
+            .map(
+              (x) =>
+                '<i title="' +
+                x +
+                '" style="height:' +
+                Math.max(2, (Math.abs(x) / peak) * 44) +
+                "%;" +
+                (x < 0
+                  ? "top:50%;background:#df6683"
+                  : "bottom:50%;" + (x ? "" : "background:#d8d6ed")) +
+                '"></i>',
+            )
+            .join("") +
+          "</div><small>За " +
+          n +
+          " дней · " +
+          series.reduce((a, b) => a + b, 0) +
+          " подписок за вычетом выходов</small>"
+        );
+      };
+      return (
+        metrics([
+          [a.impressions, "Показы"],
+          [a.clicks, "Переходы"],
+          [percent(a.clicks, a.impressions), "Конверсия"],
+        ]) +
+        "<p>По одному показу и переходу на участника в каждом задании с запуска статистики. Конверсия — доля переходов. Удержание оплаченных подписок — " +
+        percent((v?.verified || 0) - (v?.departed || 0), v?.verified) +
+        "</p>" +
+        graph(7) +
+        "<details><summary>30 дней</summary>" +
+        graph(30) +
+        "</details>"
+      );
+    }
+    const seen = new Set(),
+      pendingViews = new Set();
+    function track(ids, click = false) {
+      if (!ids.length) return;
+      fetch("/reach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg.initData, ids, click }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const id = Number(e.target.dataset.view);
+          if (
+            e.intersectionRatio >= 0.5 &&
+            id &&
+            !seen.has(id) &&
+            !document.hidden &&
+            !modal.open &&
+            !tour.open
+          ) {
+            seen.add(id);
+            pendingViews.add(id);
+          }
+        }
+      },
+      { threshold: 0.5 },
+    );
+    function watch() {
+      observer.disconnect();
+      document
+        .querySelectorAll("#view [data-view]")
+        .forEach((x) => observer.observe(x));
+    }
+    setInterval(() => {
+      const ids = [...pendingViews].slice(0, 30);
+      ids.forEach((x) => pendingViews.delete(x));
+      track(ids);
+    }, 3000);
+    modal.addEventListener("close", watch);
+    tour.addEventListener("close", watch);
+
     function filters() {
       return (
         '<div class="filters"><select aria-label="Тип задания" id="kindFilter">' +
@@ -1013,11 +1349,25 @@
               "</option>",
           )
           .join("") +
-        "</select></div>"
+        '</select></div><select id="category" aria-label="Тема">' +
+        topics
+          .map(
+            (x, i) =>
+              '<option value="' +
+              i +
+              '" ' +
+              (category === i ? "selected" : "") +
+              ">" +
+              x +
+              "</option>",
+          )
+          .join("") +
+        "</select>"
       );
     }
     document.addEventListener("change", (e) => {
-      if (e.target.id === "kindFilter") kindFilter = e.target.value;
+      if (e.target.id === "category") category = Number(e.target.value);
+      else if (e.target.id === "kindFilter") kindFilter = e.target.value;
       else if (e.target.id === "rewardFilter")
         rewardFilter = Number(e.target.value);
       else return;
@@ -1041,11 +1391,11 @@
         "<details><summary>Как повысить уровень</summary><p>Учитываем полностью оплаченные задания без стартового бонуса. Участник — от 3 заданий у 2 заказчиков и до 2 отказов за 30 дней. Надёжный — от 10 у 3 и до 1 отказа. Одновременно на проверке может быть 3, 8 или 20 заявок.</p></details>" +
         btn("leaders", "Рейтинг участников", "soft") +
         "</article>" +
-        "<article><b>Пригласите друзей</b><p>+2 Б за нового участника через сутки после регистрации, когда он получит полную оплату за задания у двух разных заказчиков. Задания вашей группы приглашённых не учитываются. До 5 наград за сутки.</p>" +
+        "<article><b>Пригласите друзей</b><p>+5 Б за нового участника через сутки после регистрации, когда он получит полную оплату за задания у двух разных заказчиков. Задания вашей группы приглашённых не учитываются. До 5 наград за сутки.</p>" +
         metrics([
           [c.refs.invited, "Приглашено"],
           [c.refs.rewarded, "Активных"],
-          [amount(c.refs.rewarded * 2), "Заработано"],
+          [amount(c.refs.points), "Заработано"],
         ]) +
         btn("invite", "Пригласить друга") +
         "</article>"
@@ -1193,6 +1543,7 @@
           [(v?.verified || 0) - (v?.departed || 0), "Без выхода"],
         ]) +
         "<p>Только подписки по заданиям. Учитываем выходы, которые зафиксировал бот.</p>" +
+        chart(c, v) +
         btn("audience:" + c.id, "Проверить аудиторию", "soft") +
         "</details>"
       );
@@ -1209,7 +1560,7 @@
         : b.own
           ? "Ваше объявление"
           : available
-            ? names[b.kind] + " · +25 Б"
+            ? names[b.kind] + " · +" + amount(b.price ?? 10)
             : "Смотреть канал";
       const action = !b
         ? "vip"
@@ -1233,7 +1584,7 @@
           ? b.own
             ? "ВАШ БАННЕР"
             : available
-              ? "НАГРАДА 25 Б"
+              ? "НАГРАДА " + amount(b.price ?? 10)
               : b.remaining
                 ? "БЕЗ НАГРАДЫ"
                 : "НАГРАДЫ РАЗОБРАНЫ"
@@ -1245,7 +1596,7 @@
         "</b><div>" +
         esc(
           b?.offer ||
-            "24 часа на главной. До 40 действий с наградой 25 Б за каждое.",
+            "24 часа на главной. До 100 действий с наградой 10 Б за каждое.",
         ) +
         "</div></div>" +
         (preview
@@ -1284,6 +1635,8 @@
             ) +
             "</div>"
           : "");
+      if (b && !b.own) deck.querySelector(".vip").dataset.view = b.id;
+      watch();
       rotateAt = Date.now() + 5000;
     }
     document.addEventListener(
@@ -1328,12 +1681,21 @@
         );
         state.tasks = state.tasks.filter((t) => !expired.has(t.id));
         state.banners = state.banners.filter((b) => !expired.has(b.id));
+        run("refresh");
         render();
         return;
       }
       if (!paused && state.banners?.length > 1 && Date.now() >= rotateAt)
         drawDeck(1);
     }, 200);
+    function forecast(cost) {
+      const n = state.growth.estimates[cost];
+      return n == null
+        ? "Прогноз появится после 5 завершённых размещений за месяц."
+        : "Ориентир — " +
+            n +
+            " новых зрителей. Это среднее за 30 дней, без гарантии охвата.";
+    }
     function vipForm() {
       const choices = state.channels.filter(
         (c) =>
@@ -1341,7 +1703,9 @@
           !state.campaigns.some((x) => x.channel === c.id && active(x)),
       );
       const info =
-        "<p>1 000 Б за 24 часа на главной. До 40 действий по 25 Б включены. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p>";
+        "<p>1 000 Б за 24 часа на главной. До 100 действий по 10 Б включены. Если за сутки оплачено и на проверке суммарно меньше 50 заявок, добавим 12 часов один раз. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p><p>" +
+        forecast(1000) +
+        "</p>";
       const live = state.banners || [];
       if (live.some((b) => b.own))
         return show(
@@ -1377,6 +1741,7 @@
             )
             .join("") +
           '</select></label><label>Оформление<select name="theme"><option value="0">Аметист</option><option value="1">Лагуна</option><option value="2">Закат</option></select></label><label>Что найдут в канале?<input name="offer" maxlength="65" minlength="3" placeholder="Например, идеи для поездок по России" required></label><label>Задание<select name="kind"><option value="sub">Подписка</option><option value="reaction">Реакция в обсуждении</option><option value="comment">Комментарий</option></select></label><label id="vipPost" hidden>Ссылка на пост<input name="post" type="url" required disabled placeholder="https://t.me/channel/123"></label>' +
+          topicSelect +
           info +
           "<p>Число выполнений не гарантируется. Плата фиксированная, без возврата при остановке. Один баннер на участника.</p>" +
           (state.balance >= 1000
@@ -1438,7 +1803,9 @@
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
-          listing(tasks);
+          toolsRow() +
+          listing(tasks) +
+          activity();
         drawDeck();
         if (state.community?.blocked)
           view.innerHTML =
@@ -1482,6 +1849,7 @@
       if (page === "ads") {
         view.innerHTML =
           heading +
+          toolsRow() +
           "<article><b>Доступно · " +
           balance +
           " Б</b>" +
@@ -1504,7 +1872,10 @@
                       : "На главной до " + when(c.vipUntil)) +
                   "</p><p>Размещение · 1 000 Б<br>Оплачено " +
                   c.paid +
-                  " из 40 · На проверке " +
+                  " из " +
+                  c.qty +
+                  (c.extended ? " · Продлено на 12 ч" : "") +
+                  " · На проверке " +
                   c.waiting +
                   "</p>" +
                   (!c.closed && c.vipUntil > now()
@@ -1557,6 +1928,8 @@
         view.innerHTML =
           heading +
           btn("history", "История баллов", "soft") +
+          toolsRow() +
+          activity() +
           progressCard() +
           '<article style="margin-top:16px"><b>' +
           esc(tg.initDataUnsafe?.user?.first_name || "Ваш профиль") +
@@ -1678,6 +2051,7 @@
       tasks = tasks.filter(
         (t) =>
           (kindFilter === "all" || (t.kind || "sub") === kindFilter) &&
+          (!category || t.topic === category) &&
           t.price >= rewardFilter,
       );
       const rows = state.reports || [];
@@ -1708,18 +2082,32 @@
                 (t) =>
                   (t.own
                     ? '<button class="item" disabled>'
-                    : '<button class="item" data-act="task:' + t.id + '">') +
+                    : '<button data-view="' +
+                      t.id +
+                      '" class="item ' +
+                      ([25, 300].includes(t.boosted) ? "tint" : "") +
+                      '" data-act="task:' +
+                      t.id +
+                      '">') +
                   '<span class="avatar">' +
                   icon("channels") +
                   '</span><span class="grow">' +
                   (t.own ? '<span class="badge">Ваше задание</span>' : "") +
                   (t.boosted
-                    ? '<small class="promoted">↑ Продвигается</small>'
+                    ? '<small class="promoted">' +
+                      ({
+                        100: "Закреплено",
+                        300: "Рекомендуем",
+                        25: "Выделено",
+                      }[t.boosted] || "↑ Продвигается") +
+                      "</small>"
                     : "") +
                   "<b>" +
                   esc(t.title) +
                   "</b><small>" +
                   names[t.kind || "sub"] +
+                  (t.topic ? " · " + topics[t.topic] : "") +
+                  (t.days > 1 ? " · " + t.days + " дн." : "") +
                   (t.own
                     ? "</small><small>За своё задание баллы не начисляются</small></span></button>"
                     : (t.started && t.id ? " · Продолжить" : "") +
@@ -1729,7 +2117,7 @@
               )
               .join("") +
             "</article>"
-          : "<article>Новых заданий пока нет. Загляните позже.</article>") +
+          : "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>") +
         btn("channels", "Продвигать свой канал")
       );
     }
@@ -1779,10 +2167,10 @@
       if (!active(c)) return "";
       if (c.boostedUntil > now())
         return (
-          '<p class="promoted">↑ Поднято до ' + when(c.boostedUntil) + "</p>"
+          '<p class="promoted">Продвижение до ' + when(c.boostedUntil) + "</p>"
         );
       if (!left || c.review !== "approved") return "";
-      return btn("boost:" + c.id, "↑ Поднять на 24 часа · 1 Б");
+      return btn("boost:" + c.id, "Продвинуть · от 10 Б");
     }
     function proofPanel() {
       const rows = state.proofs || [];
@@ -1836,7 +2224,9 @@
                 : "Подпишитесь на стартовый канал.") +
           "</p><p>После подтверждения — " +
           amount(t.price * 0.3) +
-          ". Через 24 часа откройте «Выполненные» и проверьте действие ещё раз, чтобы получить " +
+          ". Через " +
+          (t.days || 1) * 24 +
+          " ч откройте «Выполненные» и проверьте действие ещё раз, чтобы получить " +
           amount(t.price * 0.7) +
           ".</p><p>Сохраните действие до повторной проверки. Если отменить его раньше, аванс спишется, а баланс может стать отрицательным. До отправки место не бронируется.</p>" +
           (t.started
@@ -1851,6 +2241,81 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "calc") return calculator();
+      if (key === "plan") {
+        plan = {
+          price: Number(form.elements.price.value),
+          qty: Number(form.elements.qty.value),
+        };
+        return perform("channels");
+      }
+      if (key === "winner")
+        return tg.openTelegramLink(
+          "https://t.me/" + state.growth.winner.handle,
+        );
+      if (key === "interests")
+        return show(
+          "Мои интересы",
+          '<p>Задания по выбранным темам показываем выше. Некоторые доступны только подписавшимся на тему.</p><form data-form="topics">' +
+            topics
+              .map((x, i) =>
+                i
+                  ? '<label class="tick"><input type="checkbox" name="topics" value="' +
+                    i +
+                    '" ' +
+                    (state.growth.topics.includes(i) ? "checked" : "") +
+                    ">" +
+                    x +
+                    "</label>"
+                  : "",
+              )
+              .join("") +
+            '<button class="primary">Сохранить</button></form>',
+        );
+      if (key === "topics") {
+        category = 0;
+        await api("interests", {
+          topics: new FormData(form).getAll("topics").map(Number),
+        });
+        modal.close();
+        return;
+      }
+      if (key === "peek" || key === "partner") {
+        const m = state.board.matches.find((m) => m.id === id);
+        const handle =
+          key === "peek"
+            ? state.board.offers.find((x) => x.id === value).handle
+            : m.sent
+              ? m.second
+              : m.first;
+        return tg.openTelegramLink("https://t.me/" + handle);
+      }
+      if (
+        ["exchange", "offer", "propose", "hide", "accept", "decline"].includes(
+          key,
+        )
+      ) {
+        const data =
+          key === "offer"
+            ? {
+                op: "list",
+                channel: form.elements.channel.value,
+                topic: Number(form.elements.topic.value),
+                minimum: Number(form.elements.minimum.value),
+              }
+            : key === "propose"
+              ? {
+                  op: "send",
+                  target: value,
+                  channel: form.elements.channel.value,
+                }
+              : { op: key, channel: value, id };
+        await api("exchange", data);
+        exchange();
+        modal.scrollTop = 0;
+        return;
+      }
+
       if (key === "vip") return vipForm();
       if (key === "prevVip" || key === "nextVip")
         return drawDeck(key === "prevVip" ? -1 : 1);
@@ -1860,12 +2325,14 @@
       }
       if (key === "visit") {
         const b = state.banners.find((x) => x.id === id);
+        if (b) track([id], true);
         if (b) return tg.openTelegramLink("https://t.me/" + b.handle);
         return;
       }
       if (key === "postVip") {
         await api("vip", {
           ...Object.fromEntries(new FormData(form)),
+          topic: Number(form.elements.topic.value),
           theme: Number(form.elements.theme.value),
           nonce: form.dataset.nonce,
         });
@@ -2028,23 +2495,38 @@
       if (key === "boost") {
         const c = state.campaigns.find((x) => x.id === id);
         show(
-          "Поднять задание",
-          "<p>" +
+          "Продвижение",
+          "<b>" +
             esc(c.title) +
-            "</p><p>Задание появится выше обычных на 24 часа или до завершения. Среди поднятых выше то, которое оплатили последним.</p><p>Цена — 1 Б из доступного баланса. Подъём не гарантирует выполнения. При остановке стоимость не возвращается.</p>" +
-            (state.balance >= 1
-              ? btn("raise:" + id, "Поднять за 1 Б")
-              : btn("available", "Заработать баллы")) +
-            btn("close", "Отмена", "soft"),
+            '</b><p>Закреплённые задания идут первыми. Далее рекомендации с выделением, затем поднятые. Цветное выделение не меняет позицию. Продвижение заканчивается по истечении срока или при завершении задания. Плата не возвращается.</p><form data-form="raise:' +
+            id +
+            '"><label>Формат<select name="cost">' +
+            Object.entries(formats)
+              .map(
+                ([v, t]) =>
+                  '<option value="' + v + '">' + t + " · " + v + " Б</option>",
+              )
+              .join("") +
+            '</select></label><p id="estimate"></p><p>Доступно ' +
+            amount(state.balance) +
+            '</p><button class="primary">Оплатить баллами</button></form>',
         );
-        if (state.balance >= 1) $("#body").dataset.nonce = crypto.randomUUID();
+        const promo = $("#body form");
+        promo.dataset.nonce = crypto.randomUUID();
+        promo.onchange = () =>
+          ($("#estimate").textContent = forecast(promo.elements.cost.value));
+        promo.onchange();
         return;
       }
       if (key === "raise") {
-        await api("boost", { id, nonce: $("#body").dataset.nonce });
+        await api("boost", {
+          id,
+          cost: Number(form.elements.cost.value),
+          nonce: form.dataset.nonce,
+        });
         return show(
-          "Задание поднято",
-          "<p>Приоритет до " +
+          "Продвижение включено",
+          "<p>Действует до " +
             when(state.campaigns.find((c) => c.id === id).boostedUntil) +
             ". На балансе " +
             amount(state.balance) +
@@ -2191,7 +2673,7 @@
       if (key === "help")
         return show(
           "Как это работает",
-          "<p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 24 часа. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
+          "<p>Выполняйте задания и зарабатывайте баллы. За подписку платим один раз на канал. Комментарий и реакция учитываются один раз на пост. Сразу после подтверждения — 30%, ещё 70% — по кнопке во вкладке «Выполненные» через 1, 3 или 7 дней. При отмене действия аванс списывается.</p><p>В разделе «Мои каналы» добавьте канал и выберите цену подписки. В разделе «Реклама» можно остановить задание и вернуть остаток.</p>",
         );
       if (Object.hasOwn(sections, key)) {
         page = key;
@@ -2212,7 +2694,7 @@
             " Б</b>" +
             (state.community
               ? "<p>За друзей · +" +
-                amount(state.community.refs.rewarded * 2) +
+                amount(state.community.refs.points) +
                 " · Покупки · +" +
                 amount(state.community.purchased) +
                 "</p>"
@@ -2228,10 +2710,22 @@
                   "</p>",
               )
               .join("") +
+            state.growth.progress.prizes
+              .map(
+                (x) =>
+                  "<p>" + esc(x.reason) + " · +" + amount(x.points) + "</p>",
+              )
+              .join("") +
             (state.boosts || [])
               .map(
                 (b) =>
-                  "<p>Подъём №" + b.campaign + " · −" + amount(b.cost) + "</p>",
+                  "<p>" +
+                  (formats[b.cost] || "Подъём") +
+                  " №" +
+                  b.campaign +
+                  " · −" +
+                  amount(b.cost) +
+                  "</p>",
               )
               .join("") +
             state.history
@@ -2270,6 +2764,7 @@
         return task(id);
       }
       if (key === "open") {
+        if (id) track([id], true);
         const t = state.tasks.find((t) => t.id === id);
         return tg.openTelegramLink(
           t.room
@@ -2349,15 +2844,27 @@
             state.balance +
             ' Б</p><form data-form="publish:' +
             value +
-            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div><p>30% после подтверждения, 70% после повторной проверки через 24 часа.</p><label>Баллы за действие (1–20)<input type="number" inputmode="numeric" name="price" value="' +
+            '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div>' +
+            topicSelect +
+            '<label class="tick"><input name="strict" type="checkbox">Только по интересам</label><label id="period">Повторная проверка<select name="days"><option value="1">Через сутки</option><option value="3">Через 3 дня</option><option value="7">Через неделю</option></select></label><p>30% после подтверждения, 70% после повторной проверки. Если проверка не пройдена, место освобождается. Подписки 2–5 Б, остальные действия 1–20 Б.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
             Math.min(2, Math.floor(state.balance)) +
             '" min="1" max="20" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
         );
-        const f = $("form");
+        const f = $("#body form");
+        if (plan) {
+          f.elements.price.value = plan.price;
+          f.elements.qty.value = plan.qty;
+          plan = null;
+        }
         f.dataset.nonce = crypto.randomUUID();
         f.oninput = () => {
           $("#postfields").hidden = f.elements.post.disabled =
             f.elements.kind.value === "sub";
+          const sub = f.elements.kind.value === "sub";
+          $("#period").hidden = !sub;
+          f.elements.price.min = sub ? 2 : 1;
+          f.elements.price.max = sub ? 5 : 20;
+          f.elements.strict.disabled = f.elements.topic.value === "0";
           f.elements.post.required = !f.elements.post.disabled;
           const cost = f.elements.qty.value * f.elements.price.value;
           f.querySelector("output").textContent =
@@ -2378,6 +2885,9 @@
           channel: value,
           kind: form.elements.kind.value,
           post: form.elements.post.value,
+          topic: Number(form.elements.topic.value),
+          strict: form.elements.strict.checked,
+          days: Number(form.elements.days.value),
           price: Number(form.elements.price.value),
           qty: Number(form.elements.qty.value),
           nonce: form.dataset.nonce,

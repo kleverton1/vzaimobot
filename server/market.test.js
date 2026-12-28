@@ -258,38 +258,51 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal((await call(7, "state")).balance, 3);
   await call(1, "publish", { ...campaign, qty: 1, nonce: "test-0003" });
   assert.equal((await call(1, "state")).balance, 1);
-  const boost = { id: 5, nonce: "rise-0001" };
+  const fixture = new DatabaseSync(process.env.DB_PATH);
+  t.after(() => fixture.close());
+  fixture.exec("INSERT INTO awards VALUES(1,'boost-test',10)");
+  const boost = { id: 5, cost: 10, nonce: "rise-0001" };
   assert.ok((await call(2, "boost", boost)).message);
   const raised = await Promise.all([
     call(1, "boost", boost),
     call(1, "boost", boost),
   ]);
-  assert.ok(raised.every((x) => x.balance === 0));
+  assert.ok(raised.every((x) => x.balance === 1));
   assert.ok((await call(1, "boost", { ...boost, nonce: "rise-0002" })).message);
   assert.equal((await call(9, "state")).tasks[0].id, 5);
   offset += day;
   assert.equal((await call(9, "state")).tasks[0].id, 0);
   assert.ok((await call(1, "boost", { ...boost, nonce: "rise-0003" })).message);
   await call(5, "admin", { channel: "-2", status: "blocked" });
-  assert.equal((await call(1, "state")).balance, 3);
+  assert.equal((await call(1, "state")).balance, 4);
   assert.ok((await call(1, "channels", channel)).message);
   await call(5, "admin", { channel: "-2", status: "approved" });
-  const onePoint = await call(1, "publish", {
+  const targeted = await call(1, "publish", {
     ...campaign,
-    price: 1,
+    price: 2,
+    days: 3,
+    topic: 2,
+    strict: true,
     qty: 1,
     nonce: "point-001",
   });
-  const id = onePoint.campaigns[0].id;
+  const id = targeted.campaigns[0].id;
+  assert.ok((await call(15, "start", { id })).message);
+  const feed = await call(15, "interests", { topics: [2] });
+  assert.equal(feed.tasks.find((t) => t.id === id).days, 3);
+  await call(15, "reach", { ids: [id, id], click: true });
+  assert.equal((await call(1, "state")).channels[0].analytics.clicks, 1);
   await call(15, "start", { id });
   await join(15);
   const partial = await call(15, "check-subscription", { id });
-  assert.equal(partial.balance, 0.3);
+  assert.equal(partial.balance, 0.6);
   assert.equal((await call(1, "stop", { id })).balance, 2);
   offset += day;
+  assert.ok((await call(15, "collect", { id: partial.reports[0].id })).message);
+  offset += 2 * day;
   assert.equal(
     (await call(15, "collect", { id: partial.reports[0].id })).balance,
-    1,
+    2,
   );
   assert.equal((await call(1, "state")).balance, 2);
 
@@ -302,8 +315,6 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     qty: 1,
   };
   assert.match((await call(1, "vip", vip)).message, /Недостаточно/);
-  const fixture = new DatabaseSync(process.env.DB_PATH);
-  t.after(() => fixture.close());
   fixture.exec("INSERT INTO awards VALUES(1,'fixture',3000)");
   assert.match(
     (await call(1, "vip", { ...vip, offer: "Казино" })).message,
@@ -313,23 +324,25 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal(ad.balance, 2002);
   assert.equal(ad.banners.length, 1);
   assert.equal(ad.banners[0].own, 1);
-  assert.equal(ad.campaigns[0].qty, 40);
+  assert.equal(ad.campaigns[0].qty, 100);
   assert.equal((await call(1, "vip", vip)).balance, 2002);
   const job = { id: ad.banners[0].id };
   assert.ok((await call(1, "start", job)).message);
-  assert.equal((await call(22, "state")).banners[0].price, 25);
+  assert.equal((await call(22, "state")).banners[0].price, 10);
   await call(22, "start", job);
   await join(22);
   const vipPending = await call(22, "check-subscription", job);
-  assert.equal(vipPending.balance, 7.5);
+  assert.equal(vipPending.balance, 3);
   offset += day;
+  assert.equal((await call(1, "state")).campaigns[0].extended, 1);
+  offset += day / 2;
   const expired = await call(1, "state");
   assert.equal(expired.banners.length, 0);
   assert.equal(expired.balance, 2002);
   assert.ok((await call(23, "start", job)).message);
   assert.equal(
     (await call(22, "collect", { id: vipPending.reports[0].id })).balance,
-    25,
+    10,
   );
   const again = await call(1, "vip", { ...vip, nonce: "vip-00002" });
   assert.equal(

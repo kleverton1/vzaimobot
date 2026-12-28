@@ -8,7 +8,7 @@ test("referral lifecycle, queue, blacklist, Stars and notifications",async t=>{
  const one=(q,...a)=>db.prepare(q).get(...a),all=(q,...a)=>db.prepare(q).all(...a),run=(q,...a)=>db.prepare(q).run(...a)
  const sent=[],check=(v,m)=>{if(!v)throw Error(m)}
  const ctx={db,one,all,run,transaction:f=>f(),requireThat:check,telegram:async (m,d)=>{sent.push({m,d});return "invoice"}}
- db.exec("CREATE TABLE awards(user,channel,points); CREATE TABLE channels(id,owner); CREATE TABLE onboarding(user); CREATE TABLE campaigns(id INTEGER PRIMARY KEY,owner,channel,qty,paid,closed);CREATE TABLE tickets(id,user,answer)")
+ db.exec("CREATE TABLE targeting(campaign,days); CREATE TABLE awards(user,channel,points); CREATE TABLE channels(id,owner); CREATE TABLE onboarding(user); CREATE TABLE campaigns(id INTEGER PRIMARY KEY,owner,channel,qty,paid,closed);CREATE TABLE tickets(id,user,answer)")
  proofs(ctx)
  const s=community(ctx)
  const original=Date.now()
@@ -22,7 +22,7 @@ test("referral lifecycle, queue, blacklist, Stars and notifications",async t=>{
  }
  s.referral(2);assert.equal(s.extra(1),0)
  t.mock.method(Date,"now",()=>original+86400001)
- s.referral(2);s.referral(2);assert.equal(s.extra(1),2)
+ s.referral(2);s.referral(2);assert.equal(s.extra(1),5)
  assert.equal(s.profile(1).refs.rewarded,1)
  assert.equal(s.profile(2).rating.level,1)
  assert.equal(s.leaderboard(2)[0].total,4)
@@ -43,7 +43,7 @@ test("referral lifecycle, queue, blacklist, Stars and notifications",async t=>{
  await s.payment({pre_checkout_query:{...bill,from:{id:1}}})
  assert.equal(sent.at(-1).d.ok,true)
  const message={from:{id:1},successful_payment:bill}
- await s.payment({message});await s.payment({message});assert.equal(s.extra(1),12)
- await s.payment({message:{from:{id:1},refunded_payment:bill}});assert.equal(s.extra(1),2)
+ await s.payment({message});await s.payment({message});assert.equal(s.extra(1),15)
+ await s.payment({message:{from:{id:1},refunded_payment:bill}});assert.equal(s.extra(1),5)
  db.close()
 })

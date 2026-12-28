@@ -11,6 +11,8 @@ export function community({
   const day = 86400000;
   db.exec(`
 CREATE TABLE IF NOT EXISTS people(user INTEGER PRIMARY KEY,code TEXT UNIQUE,joined INTEGER,inviter INTEGER,bonus INTEGER,blocked TEXT,notify INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS new_refs(user INTEGER PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS referral_price AFTER UPDATE OF bonus ON people WHEN old.bonus IS NULL AND new.bonus IS NOT NULL BEGIN INSERT OR IGNORE INTO new_refs VALUES(new.user); END;
 CREATE INDEX IF NOT EXISTS invited ON people(inviter);
 INSERT OR IGNORE INTO people(user,code,joined) SELECT user,lower(hex(randomblob(8))),0 FROM (SELECT user FROM onboarding UNION SELECT user FROM holds UNION SELECT user FROM awards UNION SELECT owner FROM channels);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,user INTEGER,body TEXT,created INTEGER,seen INTEGER DEFAULT 0,delivery INTEGER DEFAULT 0,notice TEXT UNIQUE);
@@ -124,11 +126,11 @@ END;
         u,
       ).changes
     )
-      notice(p.inviter, "Активный друг · +2 Б");
+      notice(p.inviter, "Активный друг · +5 Б");
   }
   const extra = (u) =>
     one(
-      "SELECT 2*count(*) n FROM people WHERE inviter=? AND bonus IS NOT NULL",
+      "SELECT 2*count(*)+3*count(new_refs.user) n FROM people LEFT JOIN new_refs USING(user) WHERE inviter=? AND bonus IS NOT NULL",
       u,
     ).n +
     one(
@@ -152,7 +154,7 @@ END;
       );
       check(
         one(
-          "SELECT count(*) n FROM holds h JOIN campaigns c ON c.id=h.campaign WHERE h.user=? AND c.owner=? AND h.due>?",
+          "SELECT count(*) n FROM holds h JOIN campaigns c ON c.id=h.campaign LEFT JOIN targeting t ON t.campaign=h.campaign WHERE h.user=? AND c.owner=? AND h.due-(coalesce(t.days,1)-1)*86400000>?",
           u,
           c.owner,
           Date.now(),
@@ -176,7 +178,7 @@ END;
   function profile(u) {
     const p = person(u);
     const refs = one(
-      "SELECT count(*) invited,count(bonus) rewarded FROM people WHERE inviter=?",
+      "SELECT count(*) invited,count(bonus) rewarded,2*count(bonus)+3*count(new_refs.user) points FROM people LEFT JOIN new_refs USING(user) WHERE inviter=?",
       u,
     );
     const rating = trust(u);

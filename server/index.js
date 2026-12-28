@@ -1,3 +1,4 @@
+import { growth } from "./growth.js";
 import { community } from "./community.js";
 import { proofs } from "./proofs.js";
 import { createServer } from "node:http";
@@ -108,7 +109,9 @@ function balance(user) {
     user,
   ).n;
   return (
-    ((credits + social.extra(user) - reserved - fees) * 10 + advances) / 10
+    ((credits + grow.bonus(user) + social.extra(user) - reserved - fees) * 10 +
+      advances) /
+    10
   );
 }
 const member = (id, user) =>
@@ -232,6 +235,7 @@ const checks = proofs({
   forbidden,
 });
 social = community({ db, one, all, run, transaction, requireThat, telegram });
+const grow = growth({ db, one, all, run, transaction, check: requireThat });
 const limits = new Map();
 function throttle(user, path) {
   const key = user + ":" + path,
@@ -405,6 +409,18 @@ let nextExpiry = 0;
 function expireVip() {
   const stamp = Date.now();
   if (stamp < nextExpiry) return;
+  for (const v of all(
+    "SELECT v.campaign FROM vip v JOIN targeting t USING(campaign) JOIN campaigns c ON c.id=v.campaign WHERE c.closed=0 AND v.expires<=? AND t.extended=0 AND c.qty=100 AND c.paid+(SELECT count(*) FROM holds h WHERE h.campaign=c.id AND h.status='pending')<50",
+    stamp,
+  )) {
+    transaction(() => {
+      run(
+        "UPDATE vip SET expires=expires+43200000 WHERE campaign=?",
+        v.campaign,
+      );
+      run("UPDATE targeting SET extended=1 WHERE campaign=?", v.campaign);
+    });
+  }
   run(
     "UPDATE campaigns SET closed=1 WHERE closed=0 AND id IN (SELECT campaign FROM vip WHERE expires<=?)",
     stamp,
@@ -415,6 +431,7 @@ function expireVip() {
 }
 function snapshot(user) {
   expireVip();
+  const growth = grow.summary(user);
   const banners = all(
     `SELECT c.id,c.owner=? AS own,c.channel,c.price,h.title,h.handle,s.kind,v.theme,v.offer,v.expires,
   c.qty-c.paid-(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS remaining
@@ -433,21 +450,27 @@ function snapshot(user) {
     "SELECT h.*,r.status FROM channels h JOIN reviews r ON r.channel=h.id WHERE h.owner=?",
     user,
   );
+  for (const h of channels) h.analytics = grow.analytics(h.id);
   const campaigns = all(
-    "SELECT c.*, (SELECT expires FROM vip WHERE campaign=c.id) vipUntil, h.title, s.kind,r.status AS review,(SELECT max(expires) FROM boosts WHERE campaign=c.id) boostedUntil,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel JOIN reviews r ON r.channel=h.id WHERE c.owner=? ORDER BY c.id DESC",
+    "SELECT c.*, (SELECT extended FROM targeting WHERE campaign=c.id) extended,(SELECT expires FROM vip WHERE campaign=c.id) vipUntil, h.title, s.kind,r.status AS review,(SELECT max(expires) FROM boosts WHERE campaign=c.id) boostedUntil,(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending') AS waiting FROM campaigns c JOIN specs s ON s.campaign=c.id JOIN channels h ON h.id=c.channel JOIN reviews r ON r.channel=h.id WHERE c.owner=? ORDER BY c.id DESC",
     user,
   );
   const tasks = all(
-    `SELECT (SELECT max(id) FROM boosts WHERE campaign=c.id AND expires>?) AS boosted,c.owner=? AS own,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
+    `SELECT t.topic,t.days,(SELECT cost FROM boosts WHERE campaign=c.id AND expires>? ORDER BY id DESC LIMIT 1) AS boosted,c.owner=? AS own,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
  EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
- FROM campaigns c JOIN specs spec ON spec.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active}
+ FROM campaigns c JOIN specs spec ON spec.campaign=c.id LEFT JOIN targeting t ON t.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active}
  AND NOT EXISTS(SELECT 1 FROM people WHERE user=c.owner AND blocked IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM people WHERE (user=c.owner AND inviter=?) OR (user=? AND inviter=c.owner))
  AND c.qty>c.paid+(SELECT count(*) FROM holds WHERE campaign=c.id AND status='pending')
  AND (c.owner=? OR (NOT EXISTS(SELECT 1 FROM exits WHERE user=? AND channel=spec.target) AND NOT EXISTS(SELECT 1 FROM holds WHERE user=? AND target=spec.target)
  AND NOT EXISTS(SELECT 1 FROM awards a WHERE a.user=? AND a.channel=spec.target)))
- ORDER BY boosted DESC,c.price DESC,c.id DESC`,
+ AND (c.owner=? OR coalesce(t.strict,0)=0 OR t.topic IN (SELECT topic FROM interests WHERE user=?) OR EXISTS(SELECT 1 FROM attempts WHERE campaign=c.id AND user=?))
+ ORDER BY CASE boosted WHEN 100 THEN 4 WHEN 300 THEN 3 WHEN 10 THEN 2 WHEN 1 THEN 2 ELSE 0 END DESC,t.topic IN (SELECT topic FROM interests WHERE user=?) DESC,c.price DESC,c.id DESC`,
     Date.now(),
+    user,
+    user,
+    user,
+    user,
     user,
     user,
     user,
@@ -464,7 +487,7 @@ function snapshot(user) {
     seed.username &&
     !one("SELECT id FROM holds WHERE user=? AND target=?", user, channel)
   )
-    tasks.splice(tasks.filter((t) => t.boosted).length, 0, {
+    tasks.splice(tasks.filter((t) => t.boosted && t.boosted !== 25).length, 0, {
       id: 0,
       title: seed.title,
       handle: seed.username,
@@ -496,6 +519,7 @@ function snapshot(user) {
     channels,
     campaigns,
     banners,
+    growth,
     tasks,
   };
 }
@@ -695,11 +719,27 @@ async function action(path, user, data) {
   expireVip();
   const id = data.id ?? 0;
   social.join(user);
+  if (path === "/reach") {
+    social.guard(user);
+    throttle(user, path);
+    grow.record(user, data);
+    return { ok: true };
+  }
+  run(
+    "INSERT INTO visits VALUES(?,?) ON CONFLICT(user) DO UPDATE SET stamp=excluded.stamp WHERE visits.stamp<excluded.stamp-30000",
+    user,
+    Date.now(),
+  );
   if (!["/state", "/ticket", "/stop", "/notices", "/admin"].includes(path))
     social.guard(user);
   if (!["/state", "/admin"].includes(path)) throttle(user, path);
   if (path === "/publish")
-    requireThat(data.price <= 20, "Максимальная награда — 20 Б.");
+    requireThat(
+      (data.kind ?? "sub") === "sub"
+        ? data.price >= 2 && data.price <= 5
+        : data.price <= 20,
+      "Подписка стоит 2–5 Б. Другие действия — до 20 Б.",
+    );
   if (path === "/notices") {
     if (typeof data.notify === "boolean") {
       run("UPDATE people SET notify=? WHERE user=?", +data.notify, user);
@@ -709,6 +749,27 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
+  if (path === "/interests") grow.target(user, data);
+  if (path === "/exchange") {
+    let size;
+    if (data.op === "list" || data.op === "send") {
+      requireThat(
+        one(
+          "SELECT id FROM channels WHERE owner=? AND id=?",
+          user,
+          data.channel,
+        ),
+        "Выберите свой канал.",
+      );
+      const chat = await verify(data.channel, user);
+      enforce(chat);
+      if (data.op === "list")
+        size = await telegram("getChatMemberCount", { chat_id: data.channel });
+    }
+    social.guard(user);
+    grow.exchange(user, data, size);
+    panel.board = grow.board(user);
+  }
   if (path === "/audience") {
     requireThat(
       one("SELECT id FROM channels WHERE owner=? AND id=?", user, data.channel),
@@ -757,8 +818,8 @@ async function action(path, user, data) {
   if (path === "/publish" || path === "/vip") {
     const premium = path === "/vip";
     const { channel, nonce, theme, offer } = data;
-    const price = premium ? 25 : data.price,
-      qty = premium ? 40 : data.qty;
+    const price = premium ? 10 : data.price,
+      qty = premium ? 100 : data.qty;
     if (premium)
       requireThat(
         Number.isInteger(theme) &&
@@ -786,6 +847,12 @@ async function action(path, user, data) {
     );
     const chat = await verify(channel, user);
     const spec = await checks.spec(chat, data);
+    const topic = data.topic ?? 0,
+      days = premium || spec[0] !== "sub" ? 1 : (data.days ?? 1);
+    requireThat(
+      grow.topic(topic) && [1, 3, 7].includes(days),
+      "Проверьте тему и срок.",
+    );
     expireVip();
     social.guard(user);
     enforce(chat);
@@ -834,6 +901,13 @@ async function action(path, user, data) {
         "INSERT INTO specs VALUES(?,?,?,?,?,?)",
         placement.lastInsertRowid,
         ...spec,
+      );
+      run(
+        "INSERT INTO targeting(campaign,topic,days,strict) VALUES(?,?,?,?)",
+        placement.lastInsertRowid,
+        topic,
+        days,
+        +(!premium && topic > 0 && data.strict === true),
       );
       if (premium) {
         const expires = Date.now() + 86400000;
@@ -884,12 +958,17 @@ async function action(path, user, data) {
         ),
         "Задание уже поднято.",
       );
-      requireThat(balance(user) >= 1, "Для подъёма нужен 1 Б.");
+      const cost = data.cost;
+      requireThat(
+        [10, 25, 100, 300].includes(cost) && balance(user) >= cost,
+        "Проверьте стоимость и баланс.",
+      );
       run(
-        "INSERT INTO boosts(campaign,owner,cost,expires,nonce) VALUES(?,?,1,?,?)",
+        "INSERT INTO boosts(campaign,owner,cost,expires,nonce) VALUES(?,?,?,?,?)",
         id,
         user,
-        Date.now() + 86400000,
+        cost,
+        Date.now() + (cost === 100 ? 21600000 : 86400000),
         data.nonce,
       );
     });
@@ -913,6 +992,12 @@ async function action(path, user, data) {
     requireThat(
       campaign && campaign.owner !== user,
       "Задание недоступно. Обновите список.",
+    );
+    requireThat(
+      !id ||
+        grow.eligible(user, id) ||
+        one("SELECT 1 FROM attempts WHERE campaign=? AND user=?", id, user),
+      "Выберите тему задания в интересах.",
     );
     const key = campaign.channel;
     const chat = id ? await telegram("getChat", { chat_id: key }) : seed;
@@ -977,6 +1062,9 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
+        "/exchange",
+        "/reach",
+        "/interests",
         "/collect",
         "/notices",
         "/audience",
