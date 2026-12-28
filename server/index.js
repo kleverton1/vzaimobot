@@ -126,6 +126,24 @@ const member = (id, user) =>
 const admin = (m) => ["creator", "administrator"].includes(m.status);
 const joined = (m) => admin(m) || m.status === "member" || m.is_member === true;
 let me, seed;
+const founders = "@vzainosti";
+async function canPublish(user) {
+  try {
+    me ??= await telegram("getMe");
+    const [bot, participant] = await Promise.all([
+      member(founders, me.id),
+      member(founders, user),
+    ]);
+    if (admin(bot)) return joined(participant);
+  } catch {}
+  throw Object.assign(
+    Error(
+      "Не удалось проверить подписку на @vzainosti. Баллы не списаны. Повторите позже.",
+    ),
+    { public: true, subscription: true },
+  );
+}
+
 async function verify(id, user) {
   const chat = await telegram("getChat", { chat_id: id });
   requireThat(
@@ -413,6 +431,7 @@ async function moderation(path, user, d) {
       }
     }
     return {
+      shareQueue: outside.reviewShares(d),
       externalQueue: outside.moderate(user, d),
       ...social.moderate(user, d, balance),
       proofs: checks.queue(),
@@ -522,6 +541,7 @@ function snapshot(user) {
     name: seed.title,
     balance: balance(user),
     subscriptionPause: checks.pauseUntil(user),
+    shares: outside.feed(user),
     external: outside.list(user),
     community: social.profile(user),
     boosts: all(
@@ -755,6 +775,19 @@ async function action(path, user, data) {
   if (!["/state", "/ticket", "/stop", "/notices", "/admin"].includes(path))
     social.guard(user);
   if (!["/state", "/admin"].includes(path)) throttle(user, path);
+  if (
+    ["/publish", "/vip", "/extend"].includes(path) ||
+    (path === "/share" && data.op === "add")
+  ) {
+    if (!(await canPublish(user)))
+      throw Object.assign(
+        Error(
+          "Для размещения подпишитесь на канал создателей «Взаимности». Баллы не списаны.",
+        ),
+        { public: true, subscription: true },
+      );
+    social.guard(user);
+  }
   if (path === "/publish")
     requireThat(
       (data.kind ?? "sub") === "sub"
@@ -771,6 +804,7 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
+  if (path === "/share") outside.share(user, data);
   if (path === "/external") outside.handle(user, data, user === panelOwner);
   if (path === "/interests") grow.target(user, data);
   if (path === "/audience") {
@@ -1110,6 +1144,7 @@ export const server = createServer(async (req, res) => {
         "/state",
         "/reach",
         "/interests",
+        "/share",
         "/external",
         "/collect",
         "/notices",
@@ -1142,7 +1177,11 @@ export const server = createServer(async (req, res) => {
     if (!Number.isSafeInteger(user)) return send({ error: "auth" }, 401);
     send(await action(path, user, data));
   } catch (err) {
-    if (err.public) return send({ message: err.message }, 409);
+    if (err.public)
+      return send(
+        { message: err.message, subscription: err.subscription },
+        409,
+      );
     send(
       {
         message:
@@ -1158,6 +1197,10 @@ if (!demo && PORT !== "0")
     .then((chat) => {
       seed = chat;
       console.log("Starter channel public:", Boolean(chat.username));
+      telegram("getMe")
+        .then((bot) => member(founders, bot.id))
+        .then((m) => console.log("Founders channel admin:", admin(m)))
+        .catch(() => console.warn("Founders channel unavailable"));
     })
     .catch((e) => console.warn("Starter channel unavailable", e.code));
 

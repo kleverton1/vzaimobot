@@ -18,6 +18,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   t.after(() => server.close());
   const request = fetch;
   const joined = new Set();
+  let subscribed = false;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     if (url.endsWith("getChatAdministrators"))
       return {
@@ -27,6 +28,13 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
         }),
       };
     const { chat_id, user_id } = JSON.parse(opts.body);
+    if (chat_id === "@vzainosti" && user_id !== 99)
+      return {
+        json: async () => ({
+          ok: true,
+          result: { status: subscribed ? "member" : "left" },
+        }),
+      };
     const result = url.endsWith("getMe")
       ? { id: 99 }
       : url.endsWith("getChat")
@@ -102,6 +110,10 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       },
     });
   }
+  for (const path of ["publish", "extend", "vip", "share"]) {
+    assert.equal((await call(1, path, { op: "add" })).subscription, true);
+  }
+  subscribed = true;
   const visits = await Promise.all([call(91, "state"), call(91, "state")]);
   assert.equal(visits.filter((v) => v.firstVisit).length, 1);
   assert.equal((await call(91, "state")).firstVisit, false);

@@ -148,3 +148,44 @@ test("retire feedback, release unused reserves, honour submitted work", (t) => {
   assert.equal(app.delta(2), 5);
   assert.equal(app.delta(1), -5);
 });
+test("voluntary links accept only matching platforms and targets, without changing balances", (t) => {
+  const a = setup(t);
+  a.db.exec("INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL)");
+  let stamp = Date.now();
+  t.mock.method(Date, "now", () => stamp);
+  for (const [net, post, profile] of [
+    ["threads", "threads.net/@example/post/ABCDEF", "threads.com/@example"],
+    ["instagram", "instagram.com/p/ABCDEF", "instagram.com/example"],
+    ["youtube", "youtu.be/abcdefghijk", "youtube.com/@example"],
+    [
+      "tiktok",
+      "www.tiktok.com/@example/video/1234567890123456789",
+      "tiktok.com/@example",
+    ],
+  ]) {
+    for (const kind of ["like", "comment", "subscribe"]) {
+      const d = {
+        op: "add",
+        net,
+        kind,
+        title: "Мой канал",
+        url: "https://" + (kind === "subscribe" ? profile : post),
+      };
+      assert.throws(() =>
+        a.share(1, {
+          ...d,
+          url: "https://" + (kind === "subscribe" ? post : profile),
+        }),
+      );
+      a.share(1, d);
+      assert.equal(a.feed(2).length, 0);
+      const id = a.feed(1)[0].id;
+      assert.throws(() => a.share(2, { op: "remove", id }));
+      a.reviewShares({ share: { id, approve: true } });
+      assert.equal(a.feed(2).length, 1);
+      assert.equal(a.delta(1), 0);
+      stamp += 86400001;
+      assert.equal(a.feed(2).length, 0);
+    }
+  }
+});

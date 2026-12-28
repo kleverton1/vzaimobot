@@ -30,6 +30,29 @@ export function previewExternal(raw) {
       "post",
       "https://www.instagram.com" + path + "/",
     );
+  if (/^threads\.(com|net)$/.test(host) && /^\/@[a-z0-9._]{1,30}$/i.test(path))
+    return result("threads", "subscribe", "https://www.threads.com" + path);
+  if (
+    host === "instagram.com" &&
+    /^\/[a-z0-9._]{1,30}$/i.test(path) &&
+    !/^\/(accounts|explore|stories|direct|reels?|p|about|legal|developer|challenge|api|oauth|web|emails|links|share)$/i.test(
+      path,
+    )
+  )
+    return result(
+      "instagram",
+      "subscribe",
+      "https://www.instagram.com" + path + "/",
+    );
+  if (
+    host === "tiktok.com" &&
+    /^\/@[a-z0-9._]{1,24}(\/(video|photo)\/[0-9]{10,22})?$/i.test(path)
+  )
+    return result(
+      "tiktok",
+      path.slice(1).includes("/") ? "post" : "subscribe",
+      "https://www.tiktok.com" + path,
+    );
   if (host === "youtube.com" || host === "youtu.be") {
     const id =
       host === "youtu.be"
@@ -75,6 +98,9 @@ export function external({
   transaction,
 }) {
   db.exec(`
+CREATE TABLE IF NOT EXISTS shares(id INTEGER PRIMARY KEY, owner INTEGER, net TEXT, kind TEXT, url TEXT, title TEXT, status TEXT DEFAULT 'review', created INTEGER, expires INTEGER);
+CREATE INDEX IF NOT EXISTS share_owner ON shares(owner,created);
+CREATE INDEX IF NOT EXISTS share_status ON shares(status,expires);
 CREATE TABLE IF NOT EXISTS briefs(id INTEGER PRIMARY KEY,owner INTEGER,net TEXT,kind TEXT,url TEXT,body TEXT,price INTEGER,status TEXT DEFAULT 'review',nonce TEXT,reason TEXT,UNIQUE(owner,nonce));
 CREATE INDEX IF NOT EXISTS brief_owner ON briefs(owner,status);
 CREATE TABLE IF NOT EXISTS responses(id INTEGER PRIMARY KEY,job INTEGER,worker INTEGER,code TEXT UNIQUE,status TEXT,deadline INTEGER,answer TEXT,proof TEXT UNIQUE,reason TEXT,UNIQUE(job,worker));
@@ -311,5 +337,103 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       "SELECT b.*,r.worker,r.id rid,r.answer,r.code,r.status phase,r.deadline FROM briefs b LEFT JOIN responses r ON r.job=b.id AND r.status IN ('pending','repeat') WHERE b.status='review' OR r.id IS NOT NULL ORDER BY b.id",
     );
   }
-  return { delta, list, handle, moderate };
+  function share(u, d) {
+    if (d.op === "remove") {
+      check(
+        run(
+          "UPDATE shares SET status='cancel' WHERE id=? AND owner=? AND status IN ('review','open')",
+          d.id,
+          u,
+        ).changes,
+        "Ссылка уже снята или недоступна.",
+      );
+      return;
+    }
+    const link = previewExternal(d.url),
+      title = String(d.title || "").trim();
+    check(
+      d.op === "add" &&
+        link &&
+        ["instagram", "threads", "youtube", "tiktok"].includes(d.net) &&
+        link.platform === d.net,
+      "Проверьте площадку и вставьте прямую ссылку HTTPS.",
+    );
+    check(
+      ["like", "comment", "subscribe"].includes(d.kind) &&
+        (d.kind === "subscribe") === (link.action === "subscribe"),
+      "Для подписки нужна ссылка на профиль или канал. Для лайка и комментария — на публикацию.",
+    );
+    check(
+      title.length >= 3 &&
+        title.length <= 65 &&
+        !/[<>@\/\n\r]/.test(title) &&
+        !forbidden({ title: title + " " + link.canonical }),
+      "Укажите название от 3 до 65 символов без ссылок и запрещённых тем.",
+    );
+    check(
+      !one(
+        "SELECT 1 FROM shares WHERE (url=? OR (owner=? AND net=?)) AND (status='review' OR (status='open' AND expires>?))",
+        link.canonical,
+        u,
+        d.net,
+        Date.now(),
+      ),
+      "Ссылка уже добавлена или у вас есть размещение на этой площадке.",
+    );
+    check(
+      one(
+        "SELECT count(*) n FROM shares WHERE owner=? AND created>?",
+        u,
+        Date.now() - 24 * hour,
+      ).n < 8,
+      "Лимит размещений на сутки исчерпан.",
+    );
+    run(
+      "INSERT INTO shares(owner,net,kind,url,title,created) VALUES(?,?,?,?,?,?)",
+      u,
+      d.net,
+      d.kind,
+      link.canonical,
+      title,
+      Date.now(),
+    );
+  }
+  function feed(u) {
+    return all(
+      "SELECT s.id,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own FROM shares s JOIN people p ON p.user=s.owner WHERE p.blocked IS NULL AND ((s.owner=? AND s.status='review') OR (s.status='open' AND s.expires>?)) ORDER BY own DESC,s.expires DESC",
+      u,
+      u,
+      Date.now(),
+    );
+  }
+  function reviewShares(d) {
+    if (d.share) {
+      const { id, approve } = d.share;
+      const item = one("SELECT * FROM shares WHERE id=?", id);
+      check(
+        item &&
+          typeof approve === "boolean" &&
+          (item.status === "review" || (!approve && item.status === "open")),
+        "Заявка уже обработана.",
+      );
+      if (approve) guard(item.owner);
+      run(
+        "UPDATE shares SET status=?,expires=? WHERE id=?",
+        approve ? "open" : "rejected",
+        Date.now() + 24 * hour,
+        id,
+      );
+      notify(
+        item.owner,
+        "Ссылка №" +
+          id +
+          (approve ? " опубликована на сутки" : " отклонена или снята"),
+      );
+    }
+    return all(
+      "SELECT * FROM shares WHERE status='review' OR (status='open' AND expires>?) ORDER BY status='review' DESC,id DESC",
+      Date.now(),
+    );
+  }
+  return { delta, list, handle, moderate, share, feed, reviewShares };
 }

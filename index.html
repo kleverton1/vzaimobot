@@ -863,6 +863,54 @@
       overflow-wrap: anywhere;
       white-space: pre-line;
     }
+    .platforms {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      margin: 6px 0 15px;
+    }
+    .platforms button {
+      min-width: 0;
+      flex-direction: column;
+      gap: 6px;
+      font-size: clamp(10px, 2.9vw, 13px);
+      padding: 9px 0;
+      background: white;
+      min-height: 64px;
+      border: 1px solid #e6e5f1;
+      border-radius: 14px;
+    }
+    .platforms button[aria-pressed="true"],
+    .intents button[aria-pressed="true"] {
+      background: #eae5ff;
+      color: #4f32be;
+      border-color: #6947ef;
+    }
+    .platforms .mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 9px;
+      font-size: 17px;
+    }
+    .mark.tiktok {
+      background: #12131c;
+      text-shadow:
+        -1px 0 #28f9ef,
+        1px 0 #ff425c;
+    }
+    .intents {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .intents button {
+      padding: 0 6px;
+      min-height: 36px;
+      font-size: 12px;
+      background: white;
+      flex: auto;
+      border: 1px solid #e6e5f1;
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <main>
@@ -1033,6 +1081,8 @@
       const result = await res.json();
       if (res.status === 401)
         throw Error("Откройте приложение через Telegram.");
+      if (result.subscription)
+        throw Object.assign(Error(result.message), { subscription: true });
       if (!result.ok)
         throw Error(
           result.message || "Не удалось загрузить данные. Попробуйте ещё раз.",
@@ -1758,20 +1808,27 @@
       const add = btn("channels", "＋ Подключить канал");
       if (page === "tasks") {
         view.innerHTML =
-          '<div id="deck" aria-live="off"></div>' +
+          (platform === "telegram"
+            ? '<div id="deck" aria-live="off"></div>'
+            : "") +
           '<div class="row task-heading"><h1>Задания <small>' +
-          tasks.length +
+          (platform === "telegram"
+            ? tasks.length
+            : state.shares.filter((s) => s.net === platform).length) +
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
-          (state.subscriptionPause > now()
-            ? "<article>Три ранние отписки за неделю. Новые задания на подписку доступны с " +
-              when(state.subscriptionPause) +
-              ". Можно выполнять другие задания.</article>"
-            : "") +
-          listing(tasks) +
-          toolsRow() +
-          activity();
+          switchPlatforms() +
+          (platform !== "telegram"
+            ? socialFeed()
+            : (state.subscriptionPause > now()
+                ? "<article>Три ранние отписки за неделю. Новые задания на подписку доступны с " +
+                  when(state.subscriptionPause) +
+                  ". Можно выполнять другие задания.</article>"
+                : "") +
+              listing(tasks) +
+              toolsRow() +
+              activity());
         drawDeck();
         if (state.community?.blocked)
           view.innerHTML =
@@ -1825,7 +1882,7 @@
           " Б</b>" +
           btn("earn", "Заработать баллы", "soft") +
           btn("vip", "Разместить VIP-баннер", "soft") +
-          "<p>В обычных заданиях оплачиваются только подтверждённые действия. При остановке вернём свободный остаток. Баллы за заявки на проверке останутся в резерве.</p>" +
+          "<p>Для публикации и продления нужна подписка на @vzainosti. В обычных заданиях оплачиваются только подтверждённые действия. При остановке вернём свободный остаток. Баллы за заявки на проверке останутся в резерве.</p>" +
           "<p>Каналы об азартных играх и с контентом 18+ запрещены. Продвижение доступно после проверки.</p>" +
           (channels.length ? btn("channels", "Выбрать канал") : add) +
           "</article>" +
@@ -1982,6 +2039,7 @@
         btn("admin", "Обновить", "refresh-tasks") +
         "</div>" +
         adminStats() +
+        sharePanel() +
         reviewQueue() +
         proofPanel() +
         "<h2>Жалобы и обращения</h2>" +
@@ -2032,6 +2090,7 @@
     const networks = {
       all: "Все",
       telegram: "Telegram",
+      tiktok: "TikTok",
       threads: "Threads",
       instagram: "Instagram",
       youtube: "YouTube",
@@ -2040,6 +2099,7 @@
     const marks = {
       all: "✦",
       telegram: "➤",
+      tiktok: "♪",
       threads: "@",
       instagram: "◎",
       youtube: "▶",
@@ -2058,6 +2118,164 @@
     const jobName = (b) =>
       b.kind === "article" ? "Авторский пост" : "Архивное задание";
     const netMark = (n) => '<i class="mark ' + n + '">' + marks[n] + "</i>";
+    const platforms = ["telegram", "instagram", "tiktok", "youtube", "threads"];
+    const socialActions = {
+      like: "Лайк",
+      comment: "Комментарий",
+      subscribe: "Подписка",
+    };
+    const examples = {
+      threads: [
+        "https://www.threads.com/@user/post/ABC123",
+        "https://www.threads.com/@user",
+      ],
+      instagram: [
+        "https://www.instagram.com/reel/ABC123/",
+        "https://www.instagram.com/user/",
+      ],
+      tiktok: [
+        "https://www.tiktok.com/@user/video/1234567890123456789",
+        "https://www.tiktok.com/@user",
+      ],
+      youtube: [
+        "https://youtu.be/abcdefghijk",
+        "https://www.youtube.com/@user",
+      ],
+    };
+    let platform = "telegram",
+      intent = "all";
+    function switchPlatforms() {
+      return (
+        '<div class="platforms" role="group" aria-label="Площадка">' +
+        platforms
+          .map(
+            (n) =>
+              '<button data-act="platform:' +
+              n +
+              '" aria-pressed="' +
+              (platform === n) +
+              '">' +
+              netMark(n) +
+              networks[n] +
+              "</button>",
+          )
+          .join("") +
+        "</div>"
+      );
+    }
+    function socialFeed() {
+      const rows = state.shares.filter(
+        (s) => s.net === platform && (intent === "all" || s.kind === intent),
+      );
+      return (
+        '<div class="intents">' +
+        Object.entries({ all: "Все", ...socialActions })
+          .map(
+            ([k, t]) =>
+              '<button aria-pressed="' +
+              (k === intent) +
+              '" data-act="intent:' +
+              k +
+              '">' +
+              t +
+              "</button>",
+          )
+          .join("") +
+        "</div><p>Поддержка добровольная. Действия выполняются на площадке, без проверки и баллов.</p>" +
+        btn("addShare", "＋ Добавить ссылку") +
+        (rows
+          .map(
+            (s) =>
+              '<article><small class="promoted">' +
+              socialActions[s.kind] +
+              (s.own ? " · Ваша ссылка" : "") +
+              "</small><br><b>" +
+              esc(s.title) +
+              "</b><p>" +
+              esc(s.url) +
+              "</p>" +
+              (s.status === "review"
+                ? "<p>На модерации</p>"
+                : "<small>До " + when(s.expires) + "</small>") +
+              btn(
+                "visitShare:" + s.id,
+                s.kind === "subscribe"
+                  ? "Открыть профиль"
+                  : "Открыть публикацию",
+                "soft",
+              ) +
+              btn(
+                (s.own ? "removeShare:" : "reportShare:") + s.id,
+                s.own ? "Снять с показа" : "Пожаловаться",
+                "report",
+              ) +
+              "</article>",
+          )
+          .join("") ||
+          "<article>Пока нет ссылок по выбранным условиям.</article>")
+      );
+    }
+    function shareForm() {
+      show(
+        networks[platform],
+        '<form data-form="sharePost"><label>Действие<select name="kind">' +
+          Object.entries(socialActions)
+            .map(([v, n]) => '<option value="' + v + '">' + n + "</option>")
+            .join("") +
+          '</select></label><label>Название<input name="title" minlength="3" maxlength="65" required></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>Укажите прямую ссылку без сокращений. После модерации она появится на сутки. Одно бесплатное размещение на площадку. Баллы не начисляются и не списываются.</p><p>Для размещения нужна подписка на @vzainosti.</p><button class="primary">Отправить на модерацию</button></form>',
+      );
+      const f = $("#body form"),
+        v = f.elements;
+      v.kind.value = intent === "all" ? "like" : intent;
+      f.onchange = () => {
+        const sub = v.kind.value === "subscribe";
+        v.url.placeholder = examples[platform][+sub];
+        $("#urlTitle").textContent = sub
+          ? "Ссылка на профиль или канал"
+          : "Ссылка на публикацию";
+        $("#urlTitle").htmlFor = "urlInput";
+      };
+      f.onchange();
+    }
+    function sharePanel() {
+      const rows = state.shareQueue || [];
+      const card = (s) =>
+        "<article><b>" +
+        networks[s.net] +
+        " · " +
+        socialActions[s.kind] +
+        " №" +
+        s.id +
+        "</b><p>" +
+        esc(s.title) +
+        " · ID " +
+        s.owner +
+        "</p>" +
+        btn("inspectShare:" + s.id, "Проверить ссылку", "soft") +
+        (s.status === "review"
+          ? btn("allowShare:" + s.id, "Одобрить на сутки")
+          : "") +
+        btn(
+          "denyShare:" + s.id,
+          s.status === "review" ? "Отклонить" : "Снять с показа",
+          "soft",
+        ) +
+        "</article>";
+      return rows.length
+        ? "<h2>Ссылки на площадки</h2>" +
+            rows
+              .filter((s) => s.status === "review")
+              .map(card)
+              .join("") +
+            "<details><summary>Опубликованные ссылки</summary>" +
+            rows
+              .filter((s) => s.status === "open")
+              .map(card)
+              .join("") +
+            "</details>"
+        : "";
+    }
+
     function jobRow(b) {
       const phase = b.phase || b.status;
       return (
@@ -2386,7 +2604,57 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "platform") {
+        platform = value;
+        intent = "all";
+        completed = false;
+        render();
+        return;
+      }
+      if (key === "intent") {
+        intent = value;
+        render();
+        return;
+      }
+      if (key === "addShare") return shareForm();
+      if (key === "sharePost") {
+        await api("share", {
+          op: "add",
+          net: platform,
+          ...Object.fromEntries(new FormData(form)),
+        });
+        intent = "all";
+        render();
+        modal.close();
+        return;
+      }
+      if (key === "visitShare" || key === "inspectShare") {
+        const s = (key === "visitShare" ? state.shares : state.shareQueue).find(
+          (s) => s.id === id,
+        );
+        return tg.openLink(s.url);
+      }
+      if (key === "removeShare") return api("share", { op: "remove", id });
+      if (key === "reportShare") {
+        await perform("support");
+        $("#body textarea").value =
+          networks[platform] + " · ссылка №" + id + ". ";
+        return;
+      }
+      if (key === "allowShare" || key === "denyShare") {
+        await api("admin", { share: { id, approve: key === "allowShare" } });
+        return adminView();
+      }
+      if (key === "joinCreators")
+        return tg.openTelegramLink("https://t.me/vzainosti");
+      if (key === "retryCreators") {
+        const f = $("#body form");
+        if (f && f.reportValidity()) return perform(f.dataset.form, f);
+        return;
+      }
+
       if (key === "earn") {
+        platform = "telegram";
         category = 0;
         kindFilter = "all";
         rewardFilter = 0;
@@ -2586,6 +2854,7 @@
           nonce: form.dataset.nonce,
         });
         page = "tasks";
+        platform = "telegram";
         position = 0;
         completed = false;
         render();
@@ -2738,6 +3007,7 @@
         );
       }
       if (key === "available" || key === "completed") {
+        platform = "telegram";
         completed = key === "completed";
         modal.close();
         page = "tasks";
@@ -3205,7 +3475,13 @@
           e.constructor === Error
             ? e.message
             : "Не удалось связаться с сервером. Обновите список.";
-        if (modal.open) $("#err").textContent = message;
+        if (e.subscription && modal.open) {
+          $("#err").innerHTML =
+            esc(message) +
+            btn("joinCreators", "Подписаться на «Взаимности»", "soft") +
+            btn("retryCreators", "Проверить снова и отправить");
+          $("#err").scrollIntoView({ block: "nearest" });
+        } else if (modal.open) $("#err").textContent = message;
         else if (!state)
           view.innerHTML =
             "<article>" +
@@ -3225,6 +3501,7 @@
     setInterval(() => {
       if (
         page === "tasks" &&
+        platform === "telegram" &&
         completed &&
         state &&
         !modal.open &&
