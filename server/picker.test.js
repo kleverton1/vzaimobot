@@ -11,9 +11,14 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
   const { server } = await import("./index.js");
   t.after(() => server.close());
   const request = fetch,
+    photos = [],
     sent = [];
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     const data = JSON.parse(opts.body);
+    if (url.endsWith("sendPhoto")) {
+      photos.push(data);
+      if (data.chat_id === 3) throw Error("Photo unavailable");
+    }
     if (url.endsWith("sendMessage")) sent.push(data);
     const result = url.endsWith("getChat")
       ? {
@@ -55,4 +60,21 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
     sent[1].reply_markup.inline_keyboard[0][0].web_app.url,
     /page=channels/,
   );
+  const image = await request(
+    "http://localhost:" + server.address().port + "/tour/welcome.png",
+  );
+  assert.equal(image.headers.get("content-type"), "image/png");
+  await post(1, { text: "/start" });
+  await post(2, { text: "/start ref_1234567890abcdef" });
+  assert.equal(photos.length, 2);
+  assert.ok(photos[0].photo.endsWith("/tour/welcome.png"));
+  assert.match(photos[0].caption, /пример заданий и баланса/);
+  assert.equal(
+    photos[0].reply_markup.inline_keyboard[0][0].text,
+    "Открыть Взаимности",
+  );
+  await post(3, { text: "/start" });
+  assert.match(sent.at(-1).text, /Добро пожаловать/);
+  await post(3, { text: "/paysupport" });
+  assert.match(sent.at(-1).text, /номер платежа/);
 });

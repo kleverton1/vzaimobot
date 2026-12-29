@@ -782,17 +782,33 @@ async function receive(m) {
   const ref = /^\/start ref_([a-f0-9]{16})$/.exec(m.text || "");
   if (ref || m.text === "/start" || m.text === "/paysupport") {
     social.join(user, ref?.[1]);
-    return reply(
-      user,
-      m.text === "/paysupport"
-        ? "В профиле выберите «Написать в поддержку» и укажите номер платежа."
-        : "Добро пожаловать во Взаимности! Выполняйте задания и продвигайте свой канал.",
-      {
-        inline_keyboard: [
-          [{ text: "Открыть Взаимности", web_app: { url: appUrl } }],
-        ],
-      },
-    );
+    const reply_markup = {
+      inline_keyboard: [
+        [{ text: "Открыть Взаимности", web_app: { url: appUrl } }],
+      ],
+    };
+    if (m.text === "/paysupport")
+      return reply(
+        user,
+        "В профиле выберите «Написать в поддержку» и укажите номер платежа.",
+        reply_markup,
+      );
+    const welcome = [
+      "💜 Добро пожаловать во «Взаимности»!",
+      "Здесь авторы помогают друг другу продвигать каналы и публикации.",
+      "1. Выберите площадку и задание.\n2. Выполните его и подтвердите в боте, чтобы получить баллы.\n3. Потратьте баллы на своё задание.",
+      "Для размещения своего задания подпишитесь на наш канал @vzainosti.",
+    ].join("\n\n");
+    try {
+      return await telegram("sendPhoto", {
+        chat_id: user,
+        photo: appUrl + "tour/welcome.png",
+        caption: welcome + "\n\nНа картинке — пример заданий и баланса.",
+        reply_markup,
+      });
+    } catch {
+      return reply(user, welcome, reply_markup);
+    }
   }
   if (one("SELECT blocked FROM people WHERE user=?", user)?.blocked) return;
   if (m.text === "/start choose" || m.text === "/channel") return choose(user);
@@ -1317,7 +1333,7 @@ export const server = createServer(async (req, res) => {
       await receive(update.message);
       return send({ ok: true });
     }
-    if (/^\/tour\/[1-4]\.png$/.test(path)) {
+    if (/^\/tour\/(?:[1-4]|welcome)\.png$/.test(path)) {
       const bytes = readFileSync(new URL(".." + path, import.meta.url));
       res.writeHead(200, {
         "Content-Type": "image/png",
