@@ -966,7 +966,10 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
-  if (path === "/share") await outside.submitShare(user, data);
+  if (path === "/share") {
+    const token = await outside.submitShare(user, data);
+    if (token) panel.visitUrl = appUrl + "go/" + token;
+  }
   if (path === "/external") outside.handle(user, data, user === panelOwner);
   if (path === "/interests") grow.target(user, data);
   if (path === "/audience") {
@@ -1270,6 +1273,16 @@ export const server = createServer(async (req, res) => {
     res.end(JSON.stringify(body));
   }
   try {
+    if (req.method === "GET" && /^\/go\/[a-f0-9-]{36}$/.test(path)) {
+      const url = outside.follow(path.slice(4));
+      if (!url)
+        return send(
+          { error: "Ссылка устарела. Откройте задание заново." },
+          410,
+        );
+      res.writeHead(302, { Location: url, "Referrer-Policy": "no-referrer" });
+      return res.end();
+    }
     if (path === "/" || path === "/index.html") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return res.end(html);

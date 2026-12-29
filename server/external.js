@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // Parse locally. Never fetch user URLs or accept a screenshot as proof.
 export function previewExternal(raw) {
   if (typeof raw !== "string" || raw.length > 1024 || /[\\\x00-\x1f]/.test(raw))
@@ -148,6 +149,12 @@ CREATE TABLE IF NOT EXISTS shares(id INTEGER PRIMARY KEY, owner INTEGER, net TEX
 CREATE TABLE IF NOT EXISTS shareFees(share INTEGER PRIMARY KEY,owner INTEGER,nonce TEXT,cost INTEGER,UNIQUE(owner,nonce));
 UPDATE shares SET status='cancel' WHERE status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM shareFees WHERE share=shares.id);
 CREATE INDEX IF NOT EXISTS share_owner ON shares(owner,created);
+CREATE TABLE IF NOT EXISTS socialBudget(share INTEGER PRIMARY KEY,target TEXT,price INTEGER,qty INTEGER,paid INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS socialPaid(worker INTEGER,target TEXT,share INTEGER,price INTEGER,stamp INTEGER,PRIMARY KEY(worker,target));
+CREATE TABLE IF NOT EXISTS socialClicks(share INTEGER,worker INTEGER,token TEXT UNIQUE,until INTEGER,opened INTEGER,PRIMARY KEY(share,worker));
+CREATE TRIGGER IF NOT EXISTS socialRefund AFTER UPDATE OF status ON shares WHEN OLD.status='open' AND NEW.status IN ('cancel','rejected') AND EXISTS(SELECT 1 FROM socialBudget WHERE share=NEW.id) BEGIN
+ UPDATE shareFees SET cost=(SELECT paid*price FROM socialBudget WHERE share=NEW.id) WHERE share=NEW.id;
+END;
 CREATE INDEX IF NOT EXISTS share_status ON shares(status,expires);
 CREATE TABLE IF NOT EXISTS briefs(id INTEGER PRIMARY KEY,owner INTEGER,net TEXT,kind TEXT,url TEXT,body TEXT,price INTEGER,status TEXT DEFAULT 'review',nonce TEXT,reason TEXT,UNIQUE(owner,nonce));
 CREATE INDEX IF NOT EXISTS brief_owner ON briefs(owner,status);
@@ -190,13 +197,16 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   }
   function charges(u) {
     return all(
-      "SELECT s.id,s.net,s.status,s.title,f.cost FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL) ORDER BY s.id DESC",
+      "SELECT s.id,s.net,s.status,s.title,f.cost FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL) UNION ALL SELECT s.id,s.net,'earned',s.title,-p.price FROM socialPaid p JOIN shares s ON s.id=p.share WHERE p.worker=? ORDER BY 1 DESC",
+      u,
       u,
     );
   }
   function delta(u) {
     expire();
     return (
+      one("SELECT coalesce(sum(price),0) n FROM socialPaid WHERE worker=?", u)
+        .n +
       one(
         "SELECT coalesce(sum(price),0) n FROM responses r JOIN briefs b ON b.id=r.job WHERE r.worker=? AND r.status='paid'",
         u,
@@ -395,13 +405,79 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       "SELECT b.*,r.worker,r.id rid,r.answer,r.code,r.status phase,r.deadline FROM briefs b LEFT JOIN responses r ON r.job=b.id AND r.status IN ('pending','repeat') WHERE b.status='review' OR r.id IS NOT NULL ORDER BY b.id",
     );
   }
+  function interact(u, d) {
+    const job = one(
+      `SELECT s.*,b.target,b.price,b.qty,b.paid FROM shares s JOIN socialBudget b ON b.share=s.id JOIN people p ON p.user=s.owner WHERE s.id=? AND s.status='open' AND p.blocked IS NULL AND s.expires>? AND b.paid<b.qty`,
+      d.id,
+      Date.now(),
+    );
+    check(job && job.owner !== u, "Задание недоступно.");
+    check(
+      !one(
+        "SELECT 1 FROM socialPaid WHERE worker=? AND target=?",
+        u,
+        job.target,
+      ),
+      "Вы уже получили баллы.",
+    );
+    if (d.op === "visit") {
+      const token = randomUUID();
+      run(
+        "INSERT INTO socialClicks(share,worker,token,until) VALUES(?,?,?,?) ON CONFLICT(share,worker) DO UPDATE SET token=excluded.token,until=excluded.until",
+        job.id,
+        u,
+        token,
+        Date.now() + 120000,
+      );
+      return token;
+    }
+    const click = one(
+      "SELECT opened FROM socialClicks WHERE share=? AND worker=?",
+      job.id,
+      u,
+    );
+    check(click?.opened, "Задание не выполнено. Сначала откройте ссылку.");
+    check(
+      Date.now() - click.opened >= 5000,
+      "Выполните действие и подтвердите его через 5 секунд после перехода.",
+    );
+    transaction(() => {
+      run(
+        "INSERT INTO socialPaid VALUES(?,?,?,?,?)",
+        u,
+        job.target,
+        job.id,
+        job.price,
+        Date.now(),
+      );
+      check(
+        run(
+          "UPDATE socialBudget SET paid=paid+1 WHERE share=? AND paid<qty",
+          job.id,
+        ).changes,
+        "Лимит исчерпан.",
+      );
+      if (job.paid + 1 === job.qty)
+        run("UPDATE shares SET status='done' WHERE id=?", job.id);
+    });
+  }
+  function follow(token) {
+    const r = one(
+      "SELECT s.url FROM socialClicks c JOIN shares s ON s.id=c.share JOIN people p ON p.user=s.owner WHERE c.token=? AND c.until>? AND s.status='open' AND p.blocked IS NULL AND s.expires>?",
+      token,
+      Date.now(),
+      Date.now(),
+    );
+    if (!r || previewExternal(r.url)?.canonical !== r.url) return null;
+    run(
+      "UPDATE socialClicks SET opened=coalesce(opened,?) WHERE token=?",
+      Date.now(),
+      token,
+    );
+    return r.url;
+  }
   async function submitShare(u, d) {
-    if (
-      d.op === "add" &&
-      d.net === "threads" &&
-      d.cost === 10 &&
-      typeof d.nonce === "string"
-    ) {
+    if (d.op === "add" && d.net === "threads" && typeof d.nonce === "string") {
       if (one("SELECT 1 FROM shareFees WHERE owner=? AND nonce=?", u, d.nonce))
         return;
       const url = await resolveThreads(d.url);
@@ -411,6 +487,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     return share(u, d);
   }
   function share(u, d) {
+    if (d.op === "visit" || d.op === "confirm") return interact(u, d);
     if (d.op === "remove") {
       check(
         run(
@@ -422,8 +499,13 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       return;
     }
+    const price = { like: 2, comment: 5, subscribe: 7 }[d.kind];
+    const funded = d.qty !== undefined;
+    const cost = funded ? price * d.qty : 10;
     check(
-      d.cost === 10 &&
+      (!funded ||
+        (Number.isSafeInteger(d.qty) && d.qty >= 1 && d.qty <= 10000)) &&
+        d.cost === cost &&
         typeof d.nonce === "string" &&
         /^[a-z0-9-]{8,64}$/i.test(d.nonce),
       "Обновите приложение и подтвердите стоимость размещения.",
@@ -485,8 +567,8 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     );
     transaction(() => {
       check(
-        balance(u) >= 10,
-        "Недостаточно баллов. Для размещения нужно 10 Б.",
+        balance(u) >= cost,
+        "Недостаточно баллов. Для размещения нужно " + cost + " Б.",
       );
       const row = run(
         "INSERT INTO shares(owner,net,kind,url,title,created,status,expires) VALUES(?,?,?,?,?,?,'open',?)",
@@ -496,22 +578,44 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         link.canonical,
         title,
         Date.now(),
-        Date.now() + 24 * hour,
+        funded ? 8640000000000000 : Date.now() + 24 * hour,
       );
+      if (funded) {
+        const id =
+          d.kind === "subscribe"
+            ? link.canonical.toLowerCase()
+            : path.split("/").filter(Boolean).at(-1);
+        run(
+          "INSERT INTO socialBudget(share,target,price,qty) VALUES(?,?,?,?)",
+          row.lastInsertRowid,
+          [d.net, d.kind, id].join(":"),
+          price,
+          d.qty,
+        );
+      }
       run(
-        "INSERT INTO shareFees VALUES(?,?,?,10)",
+        "INSERT INTO shareFees VALUES(?,?,?,?)",
         row.lastInsertRowid,
         u,
         d.nonce,
+        cost,
       );
     });
   }
   function feed(u) {
     return all(
-      "SELECT s.id,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own FROM shares s JOIN people p ON p.user=s.owner WHERE p.blocked IS NULL AND ((s.owner=? AND s.status='review') OR (s.status='open' AND s.expires>?)) ORDER BY own DESC,s.expires DESC",
+      `SELECT s.id,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own,b.qty,b.price,b.paid,
+      w.worker IS NOT NULL earned,
+      CASE WHEN s.owner=? THEN (SELECT count(*) FROM socialClicks WHERE share=s.id AND opened IS NOT NULL) END clicks
+      FROM shares s JOIN people p ON p.user=s.owner LEFT JOIN socialBudget b ON b.share=s.id LEFT JOIN socialPaid w ON w.worker=? AND w.target=b.target
+      WHERE p.blocked IS NULL AND ((s.owner=? AND s.status='review') OR (s.status='open' AND s.expires>?) OR (s.status='done' AND w.share=s.id AND w.stamp>?))
+      ORDER BY own DESC,earned,s.id DESC`,
+      u,
+      u,
       u,
       u,
       Date.now(),
+      Date.now() - 24 * hour,
     );
   }
   function reviewShares(d) {
@@ -565,6 +669,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     moderate,
     share,
     submitShare,
+    follow,
     feed,
     reviewShares,
     charges,

@@ -304,3 +304,55 @@ test("Threads share links resolve before charging and reuse direct URL checks", 
   assert.equal(requests, 6);
   assert.equal(app.delta(1), -10);
 });
+test("social rewards require a redirect, are unique and funded by the author", (t) => {
+  const a = setup(t, 100);
+  let time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  a.db.exec(
+    "INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL),(3,NULL,NULL)",
+  );
+  for (const [net, url] of [
+    ["instagram", "instagram.com/p/ABCDEF"],
+    ["threads", "threads.com/@user/post/ABCDEF"],
+    ["youtube", "youtu.be/ABCDEF12345"],
+    ["tiktok", "www.tiktok.com/@user/video/1234567890123456789"],
+  ]) {
+    const d = {
+      op: "add",
+      nonce: "test-001-" + net,
+      net,
+      kind: "like",
+      qty: 2,
+      cost: 4,
+      url: "https://" + url,
+    };
+    a.share(1, d);
+    const { id } = a.feed(1)[0];
+    const confirm = (u) => a.share(u, { op: "confirm", id });
+    assert.throws(() => confirm(2), /не выполнено/);
+    assert.throws(() => a.share(1, { op: "visit", id }));
+    const token = a.share(2, { op: "visit", id });
+    assert.throws(() => confirm(2), /не выполнено/);
+    assert.ok(a.follow(token));
+    assert.ok(a.follow(token));
+    assert.equal(a.feed(1)[0].clicks, 1);
+    assert.throws(() => confirm(2), /5 секунд/);
+    time += 5100;
+    confirm(2);
+    assert.throws(() => confirm(2));
+    assert.equal(a.feed(2).find((s) => s.id === id).earned, 1);
+    a.share(1, { op: "remove", id });
+    time += 86400001;
+    a.share(1, { ...d, nonce: d.nonce + "-2", qty: 1, cost: 2 });
+    const next = a.feed(1)[0].id;
+    assert.throws(() => a.share(2, { op: "visit", id: next }));
+    for (const u of [3, 4]) a.follow(a.share(u, { op: "visit", id: next }));
+    time += 5100;
+    a.share(3, { op: "confirm", id: next });
+    assert.throws(() => a.share(4, { op: "confirm", id: next }));
+  }
+  assert.equal(a.delta(1), -16);
+  assert.equal(a.delta(2), 8);
+  assert.equal(a.delta(3), 8);
+  assert.equal(a.delta(4), 0);
+});
