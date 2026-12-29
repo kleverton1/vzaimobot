@@ -1209,7 +1209,7 @@
     .polar.vip .copy div {
       color: #e5f6ff;
     }
-    .polar.vip button {
+    .polar.vip .vipAction {
       background: linear-gradient(#fff199, #ffc34b);
       color: #542b06;
       box-shadow:
@@ -1219,6 +1219,49 @@
       font-size: clamp(11px, 3.3vw, 14px);
       padding: 7px 10px;
       min-height: 32px;
+    }
+    .polar.vip {
+      gap: 5px;
+      padding-block: 11px 14px;
+    }
+    .polar.vip .copy {
+      width: 64%;
+    }
+    .polar.vip .copy b {
+      font-size: clamp(18px, 5.6vw, 24px);
+    }
+    .spotlight {
+      display: flex;
+      gap: clamp(3px, 1vw, 6px);
+      margin: 2px 0;
+    }
+    .polar.vip .spotlight button {
+      width: clamp(28px, 8.6vw, 40px);
+      min-height: 0;
+      aspect-ratio: 1;
+      padding: 0;
+      border-radius: 32%;
+      background: #fff;
+      box-shadow: 0 3px 0 #14106455;
+    }
+    .spotlight .mark {
+      width: 82%;
+      height: 82%;
+    }
+    .spotlight .telegram svg,
+    .spotlight .youtube svg {
+      width: 100%;
+      height: 100%;
+    }
+    .polar.vip .spotlight [aria-pressed="true"] {
+      outline: 2px solid #ffdc65;
+      outline-offset: 1px;
+      transform: translateY(-2px);
+      box-shadow: 0 0 12px #ffcf5288;
+    }
+    .polar .terms {
+      font-size: clamp(11px, 3vw, 13px);
+      font-weight: 750;
     }
     .quest {
       display: flex;
@@ -1387,6 +1430,49 @@
       white-space: nowrap;
     }
     @media (max-width: 355px) {
+      .polar.vip {
+        gap: 5px;
+        padding-block: 11px 14px;
+      }
+      .polar.vip .copy {
+        width: 64%;
+      }
+      .polar.vip .copy b {
+        font-size: clamp(18px, 5.6vw, 24px);
+      }
+      .spotlight {
+        display: flex;
+        gap: clamp(3px, 1vw, 6px);
+        margin: 2px 0;
+      }
+      .polar.vip .spotlight button {
+        width: clamp(28px, 8.6vw, 40px);
+        min-height: 0;
+        aspect-ratio: 1;
+        padding: 0;
+        border-radius: 32%;
+        background: #fff;
+        box-shadow: 0 3px 0 #14106455;
+      }
+      .spotlight .mark {
+        width: 82%;
+        height: 82%;
+      }
+      .spotlight .telegram svg,
+      .spotlight .youtube svg {
+        width: 100%;
+        height: 100%;
+      }
+      .polar.vip .spotlight [aria-pressed="true"] {
+        outline: 2px solid #ffdc65;
+        outline-offset: 1px;
+        transform: translateY(-2px);
+        box-shadow: 0 0 12px #ffcf5288;
+      }
+      .polar .terms {
+        font-size: clamp(11px, 3vw, 13px);
+        font-weight: 750;
+      }
       .quest {
         padding-inline: 8px;
         font-size: 12px;
@@ -2129,12 +2215,23 @@
       rotateAt = 0,
       paused = false,
       swipe = null;
+    let spotlightNet = "telegram";
     function bannerCard(b, preview = false) {
-      if (!b)
+      if (!b) {
+        const tg = spotlightNet === "telegram";
         return `<div class="vip polar"><span class="flurry"></span>
-        <div class="kicker">✦ VIP · 5 МЕСТ</div>
-        <div class="copy"><b>Ваш канал здесь</b><div>24 часа на главной<br>До 100 действий по 10 Б</div></div>
-        ${btn("vip", "Разместить за 1 000 Б", "vipAction")}</div>`;
+        <div class="kicker">${tg ? "✦ VIP · 24 ЧАСА НА ГЛАВНОЙ" : "✦ ПРОДВИЖЕНИЕ В ЛЕНТЕ"}</div>
+        <div class="copy"><b>Ваш ${networks[spotlightNet]}</b></div>
+        <div class="spotlight" role="group" aria-label="Где продвигаться">${platforms
+          .slice(1)
+          .map(
+            (n) =>
+              `<button data-act="spotlight:${n}" aria-pressed="${n === spotlightNet}" aria-label="${networks[n]}">${netMark(n)}</button>`,
+          )
+          .join("")}</div>
+        <span class="terms">${tg ? "До 100 действий по 10 Б" : "Вы выбираете бюджет"}</span>
+        ${tg ? btn("vip", "VIP за 1 000 Б", "vipAction") : btn("compose:" + spotlightNet, "Создать задание", "vipAction")}</div>`;
+      }
       const available =
         preview || state.tasks.some((t) => t.id === b.id && !t.own);
       const label = b.own
@@ -3704,6 +3801,12 @@
         return;
       }
 
+      if (key === "spotlight" && platforms.slice(1).includes(value)) {
+        spotlightNet = value;
+        drawDeck();
+        $('#deck [aria-pressed="true"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (key === "vip") return vipForm();
       if (key === "prevVip" || key === "nextVip")
         return drawDeck(key === "prevVip" ? -1 : 1);
