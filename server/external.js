@@ -430,8 +430,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     );
     if (one("SELECT 1 FROM shareFees WHERE owner=? AND nonce=?", u, d.nonce))
       return;
-    const link = previewExternal(d.url),
-      title = String(d.title || "").trim();
+    const link = previewExternal(d.url);
     check(
       d.op === "add" &&
         link &&
@@ -444,13 +443,30 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         (d.kind === "subscribe") === (link.action === "subscribe"),
       "Для подписки нужна ссылка на профиль или канал. Для лайка и комментария — на публикацию.",
     );
+    const legacyTitle = String(d.title || "").trim();
     check(
-      title.length >= 3 &&
-        title.length <= 65 &&
-        !/[<>@\/\n\r]/.test(title) &&
-        !forbidden({ title: title + " " + link.canonical }),
-      "Укажите название от 3 до 65 символов без ссылок и запрещённых тем.",
+      !legacyTitle ||
+        (legacyTitle.length >= 3 &&
+          legacyTitle.length <= 65 &&
+          !/[<>@\/\n\r]/.test(legacyTitle)),
+      "Обновите приложение и отправьте ссылку ещё раз.",
     );
+    check(
+      !forbidden({ title: legacyTitle, username: link.canonical }),
+      "Размещения об азартных играх и с контентом 18+ запрещены.",
+    );
+    const path = decodeURIPath(new URL(link.canonical).pathname);
+    const handle = path.match(/^\/(@[^/]+)/u)?.[1];
+    const title =
+      legacyTitle ||
+      handle ||
+      (d.kind === "subscribe"
+        ? d.net === "instagram"
+          ? "@" + path.split("/")[1]
+          : "Канал YouTube"
+        : d.net === "youtube"
+          ? "Видео YouTube"
+          : "Публикация Instagram");
     check(
       !one(
         "SELECT 1 FROM shares WHERE url=? AND (status='review' OR (status='open' AND expires>?))",

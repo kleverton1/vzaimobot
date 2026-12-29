@@ -172,7 +172,6 @@ test("paid links validate targets and charge once per placement", (t) => {
         nonce: "share-" + stamp,
         net,
         kind,
-        title: "Мой канал",
         url: "https://" + (kind === "subscribe" ? profile : post),
       };
       assert.throws(() =>
@@ -274,13 +273,13 @@ test("Threads share links resolve before charging and reuse direct URL checks", 
     nonce: "test-001",
     cost: 10,
     url: "https://threads.net/share/Test123/?ref=tracking",
-    title: "Пример",
   };
   await app.submitShare(1, d);
   await app.submitShare(1, d);
   assert.equal(requests, 1);
   const direct = "https://www.threads.com/@example/post/ABCDEF_123";
   assert.equal(app.feed(2)[0].url, direct);
+  assert.equal(app.feed(2)[0].title, "@example");
   await assert.rejects(
     app.submitShare(1, { ...d, nonce: "test-002", url: direct }),
     /уже добавлена/,
