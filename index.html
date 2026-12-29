@@ -931,6 +931,9 @@
       border-radius: 14px;
       padding: 12px 6px;
     }
+    #category + .primary {
+      margin: 0 0 12px;
+    }
     #category {
       margin: 0 0 10px;
       font-size: 14px;
@@ -2910,6 +2913,9 @@
       return (
         tabs +
         filters() +
+        (platform === "all"
+          ? btn("choosePlatform", "＋ Создать задание")
+          : btn("channels", "Продвигать свой канал")) +
         cards +
         (tasks.length
           ? '<article class="feed">' +
@@ -2917,10 +2923,7 @@
             "</article>"
           : cards
             ? ""
-            : "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>") +
-        (platform === "all"
-          ? btn("choosePlatform", "＋ Создать задание")
-          : btn("channels", "Продвигать свой канал"))
+            : "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>")
       );
     }
     function reports() {
