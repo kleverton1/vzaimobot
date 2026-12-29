@@ -64,6 +64,7 @@ function identify(raw) {
   return JSON.parse(p.get("user")).id;
 }
 db.exec(`
+CREATE TABLE IF NOT EXISTS welcomeBonus(user INTEGER PRIMARY KEY,points INTEGER NOT NULL,claimed INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS onboarding(user INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, owner INTEGER, title TEXT, handle TEXT);
 CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, owner INTEGER, channel TEXT, price INTEGER, qty INTEGER, paid INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, nonce TEXT, UNIQUE(owner,nonce));
@@ -102,6 +103,7 @@ function transaction(fn) {
 }
 // A pending advance is replaced by the full award on settlement, never added twice.
 // Revocation removes the advance while retaining the user's spending history.
+const welcomePoints = 50;
 function balance(user) {
   const credits = one(
     "SELECT coalesce(sum(points),0) n FROM awards WHERE user=?",
@@ -121,6 +123,7 @@ function balance(user) {
   ).n;
   return (
     ((credits +
+      (one("SELECT points FROM welcomeBonus WHERE user=?", user)?.points ?? 0) +
       outside.delta(user) +
       grow.bonus(user) +
       social.extra(user) -
@@ -535,6 +538,9 @@ function snapshot(user) {
     done,
     name: seed.title,
     balance: balance(user),
+    welcomeClaimed:
+      one("SELECT points FROM welcomeBonus WHERE user=?", user)?.points ?? 0,
+    welcomePoints,
     subscriptionPause: checks.pauseUntil(user),
     shares: outside.feed(user),
     shareCharges: outside.charges(user),
@@ -1016,6 +1022,15 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
+  if (path === "/welcome") {
+    panel.received =
+      run(
+        "INSERT OR IGNORE INTO welcomeBonus(user,points,claimed) VALUES(?,?,?)",
+        user,
+        welcomePoints,
+        Date.now(),
+      ).changes === 1;
+  }
   if (path === "/share") {
     const token = await outside.submitShare(user, data);
     if (token) panel.visitUrl = appUrl + "go/" + token;
@@ -1381,6 +1396,7 @@ export const server = createServer(async (req, res) => {
       req.method !== "POST" ||
       ![
         "/state",
+        "/welcome",
         "/reach",
         "/interests",
         "/share",

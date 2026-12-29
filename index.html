@@ -267,6 +267,23 @@
       padding: 21px;
       color: inherit;
     }
+    .welcome-points {
+      text-align: center;
+      padding: 20px;
+      border-radius: 20px;
+      background:
+        radial-gradient(ellipse at top right, #9678ff, transparent 70%),
+        linear-gradient(125deg, #4326ba, #7549fc);
+      color: white;
+      margin: 14px 0;
+      font-size: 42px;
+      font-weight: 800;
+    }
+    .welcome-points span {
+      color: #ffe598;
+      font-size: 30px;
+      vertical-align: 5px;
+    }
     dialog::backdrop {
       background: #10133480;
       backdrop-filter: blur(4px);
@@ -1168,7 +1185,31 @@
       state = result;
       clockOffset = (state.serverTime || Date.now()) - Date.now();
       render();
-      if (result.firstVisit) slide(0);
+      if (path === "state" && !welcomeChecked) {
+        welcomeChecked = true;
+        const direct = new URLSearchParams(location.search).get("page");
+        if (
+          !direct &&
+          !result.community?.blocked &&
+          result.welcomePoints &&
+          !result.welcomeClaimed
+        ) {
+          if (result.firstVisit)
+            modal.addEventListener("close", () => slide(0), { once: true });
+          showWelcome();
+        } else if (result.firstVisit && !direct) slide(0);
+      }
+    }
+    let welcomeChecked = false;
+    function showWelcome() {
+      show(
+        "Приветственный бонус",
+        '<div class="welcome-points"><span>★</span> +' +
+          amount(state.welcomePoints) +
+          "</div>" +
+          "<p>Заберите баллы на продвижение канала или публикации. Бонус доступен один раз.</p>" +
+          btn("claimWelcome", "Получить"),
+      );
     }
     function show(title, html) {
       $("h2").textContent = title;
@@ -2056,6 +2097,11 @@
       if (page === "profile")
         view.innerHTML =
           heading +
+          (!state.welcomeClaimed &&
+          state.welcomePoints &&
+          !state.community?.blocked
+            ? btn("welcome", "Получить " + amount(state.welcomePoints))
+            : "") +
           btn("history", "История баллов", "soft") +
           btn("calc", "Калькулятор", "soft") +
           activity() +
@@ -3522,12 +3568,29 @@
         modal.close();
         return api("state");
       }
+      if (key === "welcome") return showWelcome();
+      if (key === "claimWelcome") {
+        await api("welcome");
+        if (state.received) tg?.HapticFeedback?.notificationOccurred("success");
+        return show(
+          state.received ? "Бонус получен!" : "Бонус уже получен",
+          "<p>Ваш баланс — " +
+            amount(state.balance) +
+            "</p>" +
+            btn("close", "Продолжить"),
+        );
+      }
       if (key === "history")
         return show(
           "Баллы",
           "<b>Доступно " +
             state.balance +
             " Б</b>" +
+            (state.welcomeClaimed
+              ? "<p>Приветственный бонус · +" +
+                amount(state.welcomeClaimed) +
+                "</p>"
+              : "") +
             (state.community
               ? "<p>За друзей · +" +
                 amount(state.community.refs.points) +

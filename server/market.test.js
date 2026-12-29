@@ -120,6 +120,15 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal(visits.filter((v) => v.firstVisit).length, 1);
   assert.equal((await call(91, "state")).firstVisit, false);
   assert.equal((await call(92, "state")).firstVisit, true);
+  assert.equal(visits[0].welcomeClaimed, 0);
+  const claims = await Promise.all([
+    call(91, "welcome", { points: 999 }),
+    call(91, "welcome"),
+  ]);
+  assert.equal(claims.filter((c) => c.received).length, 1);
+  assert.equal((await call(91, "state")).balance, 50);
+  assert.equal((await call(91, "welcome")).balance, 50);
+  assert.equal((await call(92, "state")).welcomeClaimed, 0);
   const channel = { handle: "https://t.me/second" };
   assert.ok((await call(2, "channels", channel)).message);
   assert.equal((await call(1, "channels", channel)).channels.length, 1);
