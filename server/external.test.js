@@ -256,3 +256,52 @@ test("channel metadata, pinned posts, captions and hidden links", () => {
     }),
   );
 });
+test("Threads share links resolve before charging and reuse direct URL checks", async (t) => {
+  const app = setup(t, 40);
+  app.db.exec("INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL)");
+  let location = "/@example/post/ABCDEF_123?xmt=abc",
+    requests = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests++;
+    assert.equal(url, "https://www.threads.com/share/Test123");
+    assert.equal(options.redirect, "manual");
+    return new Response(null, { status: 302, headers: { location } });
+  });
+  const d = {
+    op: "add",
+    net: "threads",
+    kind: "like",
+    nonce: "test-001",
+    cost: 10,
+    url: "https://threads.net/share/Test123/?ref=tracking",
+    title: "Пример",
+  };
+  await app.submitShare(1, d);
+  await app.submitShare(1, d);
+  assert.equal(requests, 1);
+  const direct = "https://www.threads.com/@example/post/ABCDEF_123";
+  assert.equal(app.feed(2)[0].url, direct);
+  await assert.rejects(
+    app.submitShare(1, { ...d, nonce: "test-002", url: direct }),
+    /уже добавлена/,
+  );
+  await assert.rejects(
+    app.submitShare(1, {
+      ...d,
+      nonce: "test-003",
+      url: "https://threads.com.example/share/Test123",
+    }),
+  );
+  assert.equal(requests, 1);
+  for (location of [
+    "https://evil.example/",
+    "/share/Test123",
+    "/@example",
+    "/@casino/post/ABCDEF",
+    "/login",
+  ]) {
+    await assert.rejects(app.submitShare(1, { ...d, nonce: "test-004" }));
+  }
+  assert.equal(requests, 6);
+  assert.equal(app.delta(1), -10);
+});

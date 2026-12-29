@@ -2303,7 +2303,11 @@
           Object.entries(socialActions)
             .map(([v, n]) => '<option value="' + v + '">' + n + "</option>")
             .join("") +
-          '</select></label><label>Название<input name="title" minlength="3" maxlength="65" required></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>Укажите прямую ссылку без сокращений. После автоматической проверки названия и ссылки объявление сразу появится на сутки. Спишем 10 Б только при публикации. Азартные игры и контент 18+ запрещены. После начала показа плата не возвращается.</p><p>Для размещения нужна подписка на @vzainosti.</p><button class="primary">Разместить за 10 Б</button></form>',
+          '</select></label><label>Название<input name="title" minlength="3" maxlength="65" required></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>' +
+          (platform === "threads"
+            ? "Вставьте прямую ссылку или скопируйте её через «Поделиться» в Threads."
+            : "Укажите прямую ссылку без сокращений.") +
+          ' После автоматической проверки названия и ссылки объявление сразу появится на сутки. Спишем 10 Б только при публикации. Азартные игры и контент 18+ запрещены. После начала показа плата не возвращается.</p><p>Для размещения нужна подписка на @vzainosti.</p><button class="primary">Разместить за 10 Б</button></form>',
       );
       const f = $("#body form"),
         v = f.elements;

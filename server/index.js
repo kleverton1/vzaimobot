@@ -966,7 +966,7 @@ async function action(path, user, data) {
     if (data.seen) run("UPDATE events SET seen=1 WHERE user=?", user);
   }
   const panel = await moderation(path, user, data);
-  if (path === "/share") outside.share(user, data);
+  if (path === "/share") await outside.submitShare(user, data);
   if (path === "/external") outside.handle(user, data, user === panelOwner);
   if (path === "/interests") grow.target(user, data);
   if (path === "/audience") {

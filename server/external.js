@@ -78,6 +78,52 @@ export function previewExternal(raw) {
   }
   return null;
 }
+// Only the opaque share code reaches a fixed HTTPS endpoint. Never follow arbitrary redirects.
+export async function resolveThreads(raw) {
+  if (typeof raw !== "string" || raw.length > 1024) return raw;
+  const code = raw
+    .trim()
+    .match(
+      /^https:\/\/(?:(?:www|m)\.)?threads\.(?:com|net)\/share\/([\w-]{1,128})\/?(?:[?#].*)?$/i,
+    )?.[1];
+  if (!code) return raw;
+  const origin = "https://www.threads.com";
+  let path = "/share/" + code;
+  const signal = AbortSignal.timeout(6000);
+  const seen = new Set();
+  try {
+    while (seen.size < 3 && !seen.has(path)) {
+      seen.add(path);
+      const response = await fetch(origin + path, {
+        redirect: "manual",
+        signal,
+      });
+      const location = response.headers.get("location");
+      await response.body?.cancel();
+      if (![301, 302, 303, 307, 308].includes(response.status) || !location)
+        break;
+      const next = new URL(location, origin + path);
+      if (
+        !/^https:\/\/(?:(?:www|m)\.)?threads\.(com|net)$/.test(next.origin) ||
+        next.username ||
+        next.password
+      )
+        break;
+      const link = previewExternal(next.href);
+      if (link?.platform === "threads") return link.canonical;
+      if (!/^\/(?:share|t)\/[\w-]{1,128}\/?$/.test(next.pathname)) break;
+      path = next.pathname;
+    }
+  } catch {
+    /* Telegram users can retry or paste the full post address. */
+  }
+  throw Object.assign(
+    new Error(
+      "Не удалось раскрыть ссылку Threads. Откройте её в браузере и скопируйте адрес вида threads.com/@имя/post/код или ссылку на профиль. Баллы не списаны.",
+    ),
+    { public: true },
+  );
+}
 function decodeURIPath(path) {
   try {
     return decodeURIComponent(path);
@@ -349,6 +395,21 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       "SELECT b.*,r.worker,r.id rid,r.answer,r.code,r.status phase,r.deadline FROM briefs b LEFT JOIN responses r ON r.job=b.id AND r.status IN ('pending','repeat') WHERE b.status='review' OR r.id IS NOT NULL ORDER BY b.id",
     );
   }
+  async function submitShare(u, d) {
+    if (
+      d.op === "add" &&
+      d.net === "threads" &&
+      d.cost === 10 &&
+      typeof d.nonce === "string"
+    ) {
+      if (one("SELECT 1 FROM shareFees WHERE owner=? AND nonce=?", u, d.nonce))
+        return;
+      const url = await resolveThreads(d.url);
+      guard(u);
+      return share(u, { ...d, url });
+    }
+    return share(u, d);
+  }
   function share(u, d) {
     if (d.op === "remove") {
       check(
@@ -481,5 +542,15 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       item.id,
     );
   }
-  return { delta, list, handle, moderate, share, feed, reviewShares, charges };
+  return {
+    delta,
+    list,
+    handle,
+    moderate,
+    share,
+    submitShare,
+    feed,
+    reviewShares,
+    charges,
+  };
 }
