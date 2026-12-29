@@ -492,6 +492,52 @@
       gap: 8px;
       border-radius: 0;
     }
+    .item.unified {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) auto 8px;
+      gap: 2px 8px;
+      align-items: center;
+    }
+    .unified .mark {
+      grid-row: 1 / 3;
+      grid-column: 1;
+    }
+    .unified .badge {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    .unified > span:nth-child(4) {
+      grid-column: 4;
+      grid-row: 1;
+    }
+    .unified .grow {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: end;
+    }
+    .unified .feed-progress {
+      grid-column: 2 / -1;
+      grid-row: 2;
+    }
+    .unified small {
+      line-height: 1.35;
+      margin: 0;
+    }
+    .unified b {
+      margin: 2px 0;
+    }
+    .unified .promoted {
+      color: #6242ce;
+    }
+    @media (max-width: 370px) {
+      .item.unified {
+        column-gap: 5px;
+      }
+      .item.unified .badge {
+        font-size: 12px;
+        padding: 5px 7px;
+      }
+    }
     .item:disabled {
       opacity: 1;
       cursor: default;
@@ -1949,6 +1995,71 @@
       f.oninput();
     }
 
+    function campaignRow(c) {
+      const campaigns = state.campaigns;
+      if (c.vipUntil)
+        return (
+          "<article><b>VIP · " +
+          esc(c.title) +
+          "</b><p>" +
+          (c.vipUntil <= now()
+            ? "Срок истёк"
+            : c.closed
+              ? "Остановлено"
+              : "На главной до " + when(c.vipUntil)) +
+          "</p><p>Размещение · 1 000 Б<br>Оплачено " +
+          c.paid +
+          " из " +
+          c.qty +
+          " · На проверке " +
+          c.waiting +
+          "</p>" +
+          (!c.closed && c.vipUntil > now()
+            ? btn("stop:" + c.id, "Снять баннер", "soft")
+            : "") +
+          "</article>"
+        );
+      const left = (c.qty - c.paid - (c.waiting || 0)) * c.price;
+      return (
+        "<article><b>" +
+        esc(c.title) +
+        " · " +
+        names[c.kind || "sub"] +
+        "</b><p>" +
+        (active(c) ? "Активно" : c.closed ? "Остановлено" : "Завершено") +
+        " · " +
+        c.paid +
+        " из " +
+        c.qty +
+        " · На проверке " +
+        (c.waiting || 0) +
+        '</p><progress style="width:100%;accent-color:#6545ef" value="' +
+        c.paid +
+        '" max="' +
+        c.qty +
+        '"></progress><p>Потрачено ' +
+        c.paid * c.price +
+        " Б · " +
+        (c.closed ? "Возвращено " : "В резерве ") +
+        left +
+        " Б</p>" +
+        (!c.closed &&
+        c.review === "approved" &&
+        !campaigns.some(
+          (x) => x.channel === c.channel && x.id !== c.id && active(x),
+        )
+          ? btn(
+              "extend:" + c.id,
+              "Продлить · " + amount(c.price) + " за действие",
+            )
+          : "") +
+        boostControl(c, left) +
+        (active(c)
+          ? btn("stop:" + c.id, "Остановить и вернуть " + left + " Б", "soft")
+          : "") +
+        "</article>"
+      );
+    }
     function render() {
       $("#notices").classList.toggle(
         "marked",
@@ -2005,74 +2116,6 @@
             "</article>";
       }
       if (page === "channels") {
-        const campaignRow = (c) => {
-          if (c.vipUntil)
-            return (
-              "<article><b>VIP · " +
-              esc(c.title) +
-              "</b><p>" +
-              (c.vipUntil <= now()
-                ? "Срок истёк"
-                : c.closed
-                  ? "Остановлено"
-                  : "На главной до " + when(c.vipUntil)) +
-              "</p><p>Размещение · 1 000 Б<br>Оплачено " +
-              c.paid +
-              " из " +
-              c.qty +
-              " · На проверке " +
-              c.waiting +
-              "</p>" +
-              (!c.closed && c.vipUntil > now()
-                ? btn("stop:" + c.id, "Снять баннер", "soft")
-                : "") +
-              "</article>"
-            );
-          const left = (c.qty - c.paid - (c.waiting || 0)) * c.price;
-          return (
-            "<article><b>" +
-            esc(c.title) +
-            " · " +
-            names[c.kind || "sub"] +
-            "</b><p>" +
-            (active(c) ? "Активно" : c.closed ? "Остановлено" : "Завершено") +
-            " · " +
-            c.paid +
-            " из " +
-            c.qty +
-            " · На проверке " +
-            (c.waiting || 0) +
-            '</p><progress style="width:100%;accent-color:#6545ef" value="' +
-            c.paid +
-            '" max="' +
-            c.qty +
-            '"></progress><p>Потрачено ' +
-            c.paid * c.price +
-            " Б · " +
-            (c.closed ? "Возвращено " : "В резерве ") +
-            left +
-            " Б</p>" +
-            (!c.closed &&
-            c.review === "approved" &&
-            !campaigns.some(
-              (x) => x.channel === c.channel && x.id !== c.id && active(x),
-            )
-              ? btn(
-                  "extend:" + c.id,
-                  "Продлить · " + amount(c.price) + " за действие",
-                )
-              : "") +
-            boostControl(c, left) +
-            (active(c)
-              ? btn(
-                  "stop:" + c.id,
-                  "Остановить и вернуть " + left + " Б",
-                  "soft",
-                )
-              : "") +
-            "</article>"
-          );
-        };
         const channelRow = (c) => {
           const own = campaigns.filter((x) => x.channel === c.id);
           const running = own.filter((x) =>
@@ -2463,10 +2506,11 @@
           .join("") +
         "</div><p>Откройте ссылку, выполните действие и вернитесь для подтверждения. За одно действие награда выдаётся один раз.</p>" +
         btn("addShare", "＋ Создать задание") +
-        (rows
-          .map((s) => "<article>" + socialDetails(s) + "</article>")
-          .join("") ||
-          "<article>Пока нет ссылок по выбранным условиям.</article>")
+        (rows.length
+          ? '<article class="feed">' +
+            rows.map(feedItem).join("") +
+            "</article>"
+          : "<article>Пока нет ссылок по выбранным условиям.</article>")
       );
     }
     function budgetFields(initial = 10) {
@@ -2755,37 +2799,69 @@
           b.id - a.id,
       );
     }
-    function socialItem(s) {
-      return (
-        '<button class="item" data-act="socialItem:' +
-        s.id +
-        '">' +
-        netMark(s.net) +
-        '<span class="grow">' +
-        (s.boostedUntil > now()
-          ? '<small class="promoted">↑ Продвигается</small>'
-          : "") +
-        (s.own ? '<small class="promoted">Ваше задание</small>' : "") +
-        "<b>" +
-        esc(s.title) +
-        "</b><small>" +
-        networks[s.net] +
-        " · " +
-        socialActions[s.kind] +
-        "</small>" +
-        (s.qty
-          ? "<small>" +
-            s.paid +
-            " / " +
-            s.qty +
-            " · Осталось " +
-            (s.qty - s.paid) +
-            "</small>"
-          : "") +
-        '</span><span class="badge">' +
-        (s.own ? "Управлять" : s.qty ? "+" + amount(s.price) : "Без награды") +
-        '</span><span aria-hidden="true">›</span></button>'
-      );
+    function progressLabel(t) {
+      const forms = {
+        sub: ["подписка", "подписки", "подписок"],
+        like: ["лайк", "лайка", "лайков"],
+        comment: ["комментарий", "комментария", "комментариев"],
+        reaction: ["реакция", "реакции", "реакций"],
+      };
+      const n = t.qty,
+        last = n % 10;
+      const word = forms[t.kind === "subscribe" ? "sub" : t.kind || "sub"];
+      const index =
+        n % 100 >= 11 && n % 100 <= 14
+          ? 2
+          : last === 1
+            ? 0
+            : last >= 2 && last <= 4
+              ? 1
+              : 2;
+      return t.paid + "/" + n + " " + word[index];
+    }
+    function feedItem(t) {
+      const net = t.net || "telegram";
+      const kind = t.net ? socialActions[t.kind] : names[t.kind || "sub"];
+      const action = t.net ? "socialItem" : t.own ? "manageCampaign" : "task";
+      const promo = t.net ? (t.boostedUntil > now() ? 10 : 0) : t.boosted;
+      const tag =
+        { 100: "Закреплено", 300: "Рекомендуем", 25: "Выделено" }[promo] ||
+        "↑ Продвигается";
+      const waiting = t.waiting || 0;
+      const status = t.own
+        ? "Управлять"
+        : t.earned
+          ? "Получено"
+          : t.price
+            ? "+" + amount(t.price)
+            : "Без награды";
+      const labels = [t.own && "Ваше задание", promo && tag]
+        .filter(Boolean)
+        .join(" · ");
+      const meta = [
+        networks[net],
+        kind,
+        t.id === 0 && "Стартовые баллы",
+        t.topic && topics[t.topic],
+        t.days > 1 && t.days + " дн.",
+        t.started && t.id && !t.own && "Продолжить",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return `<button class="item unified ${[25, 300].includes(promo) ? "tint" : ""}" data-act="${action}:${t.id}" ${action === "task" ? 'data-view="' + t.id + '"' : ""}>
+      ${netMark(net)}
+      <span class="grow">
+      ${labels ? '<small class="promoted">' + labels + "</small>" : ""}
+      <b>${esc(t.title)}</b><small>${esc(meta)}</small>
+      </span>
+      <span class="badge">${status}</span><span aria-hidden="true">›</span>
+      ${
+        t.qty
+          ? `<span class="feed-progress"><small>${progressLabel(t)} · Осталось ${Math.max(0, t.qty - t.paid - waiting)}</small>
+      ${waiting ? "<small>На проверке · " + waiting + "</small>" : ""}</span>`
+          : ""
+      }
+      </button>`;
     }
     function listing(tasks) {
       tasks = tasks.filter(
@@ -2837,46 +2913,7 @@
         cards +
         (tasks.length
           ? '<article class="feed">' +
-            tasks
-              .map((t) =>
-                t.net
-                  ? socialItem(t)
-                  : (t.own
-                      ? '<button class="item" disabled>'
-                      : '<button data-view="' +
-                        t.id +
-                        '" class="item ' +
-                        ([25, 300].includes(t.boosted) ? "tint" : "") +
-                        '" data-act="task:' +
-                        t.id +
-                        '">') +
-                    netMark("telegram") +
-                    '<span class="grow">' +
-                    (t.own ? '<span class="badge">Ваше задание</span>' : "") +
-                    (t.boosted
-                      ? '<small class="promoted">' +
-                        ({
-                          100: "Закреплено",
-                          300: "Рекомендуем",
-                          25: "Выделено",
-                        }[t.boosted] || "↑ Продвигается") +
-                        "</small>"
-                      : "") +
-                    "<b>" +
-                    esc(t.title) +
-                    "</b><small>" +
-                    (t.id === 0 ? "Стартовые баллы · " : "") +
-                    names[t.kind || "sub"] +
-                    (t.topic ? " · " + topics[t.topic] : "") +
-                    (t.days > 1 ? " · " + t.days + " дн." : "") +
-                    (t.own
-                      ? "</small><small>За своё задание баллы не начисляются</small></span></button>"
-                      : (t.started && t.id ? " · Продолжить" : "") +
-                        '</small></span><span class="badge">+' +
-                        amount(t.price) +
-                        '</span><span aria-hidden="true">›</span></button>'),
-              )
-              .join("") +
+            tasks.map(feedItem).join("") +
             "</article>"
           : cards
             ? ""
@@ -3028,6 +3065,11 @@
         });
         modal.close();
         return;
+      }
+      if (key === "manageCampaign") {
+        const c = state.campaigns.find((x) => x.id === id);
+        if (c) return show("Управление заданием", campaignRow(c));
+        return perform("refresh");
       }
       if (key === "socialItem") {
         const s = state.shares.find((s) => s.id === id);

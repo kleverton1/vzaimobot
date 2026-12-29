@@ -181,6 +181,10 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   await call(2, "start", { id: 1 });
   await join(2);
   await Promise.all([1, 2].map(() => call(2, "check-subscription", { id: 1 })));
+  for (const user of [1, 3]) {
+    const item = (await call(user, "state")).tasks.find((x) => x.id === 1);
+    assert.deepEqual([item.paid, item.qty, item.waiting], [0, 3, 1]);
+  }
   const claim = (await call(2, "state")).reports[0];
   assert.equal((await call(2, "state")).balance, 0.9);
   assert.ok((await call(3, "collect", { id: claim.id })).message);
