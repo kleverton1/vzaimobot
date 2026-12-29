@@ -134,6 +134,7 @@ function decodeURIPath(path) {
 }
 
 export function external({
+  checkVipSlot,
   db,
   one,
   all,
@@ -154,7 +155,9 @@ CREATE INDEX IF NOT EXISTS social_boost_expiry ON socialBoosts(share,expires);
 CREATE TABLE IF NOT EXISTS socialBudget(share INTEGER PRIMARY KEY,target TEXT,price INTEGER,qty INTEGER,paid INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS socialPaid(worker INTEGER,target TEXT,share INTEGER,price INTEGER,stamp INTEGER,PRIMARY KEY(worker,target));
 CREATE TABLE IF NOT EXISTS socialClicks(share INTEGER,worker INTEGER,token TEXT UNIQUE,until INTEGER,opened INTEGER,PRIMARY KEY(share,worker));
-CREATE TRIGGER IF NOT EXISTS socialRefund AFTER UPDATE OF status ON shares WHEN OLD.status='open' AND NEW.status IN ('cancel','rejected') AND EXISTS(SELECT 1 FROM socialBudget WHERE share=NEW.id) BEGIN
+CREATE TABLE IF NOT EXISTS socialVip(share INTEGER PRIMARY KEY);
+DROP TRIGGER IF EXISTS socialRefund;
+CREATE TRIGGER socialRefund AFTER UPDATE OF status ON shares WHEN OLD.status='open' AND NEW.status IN ('cancel','rejected') AND EXISTS(SELECT 1 FROM socialBudget WHERE share=NEW.id) AND NOT EXISTS(SELECT 1 FROM socialVip WHERE share=NEW.id) BEGIN
  UPDATE shareFees SET cost=(SELECT paid*price FROM socialBudget WHERE share=NEW.id) WHERE share=NEW.id;
 END;
 CREATE INDEX IF NOT EXISTS share_status ON shares(status,expires);
@@ -463,7 +466,10 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         "Лимит исчерпан.",
       );
       if (job.paid + 1 === job.qty)
-        run("UPDATE shares SET status='done' WHERE id=?", job.id);
+        run(
+          "UPDATE shares SET status='done' WHERE id=? AND id NOT IN (SELECT share FROM socialVip)",
+          job.id,
+        );
     });
   }
   function follow(token) {
@@ -565,6 +571,12 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
     const funded = d.qty !== undefined;
     const cost = funded ? price * d.qty : 10;
+    const premium = d.vip === true;
+    if (premium)
+      check(
+        custom && funded && cost >= 1000,
+        "Минимальная стоимость VIP — 1 000 Б.",
+      );
     check(
       (!funded ||
         (Number.isSafeInteger(d.qty) && d.qty >= 1 && d.qty <= 10000)) &&
@@ -629,6 +641,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       "Лимит размещений на сутки исчерпан.",
     );
     transaction(() => {
+      if (premium) checkVipSlot(u);
       check(
         balance(u) >= (custom ? d.budget : cost),
         "Недостаточно баллов. Для размещения нужно " +
@@ -643,8 +656,9 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         link.canonical,
         title,
         Date.now(),
-        funded ? 8640000000000000 : Date.now() + 24 * hour,
+        funded && !premium ? 8640000000000000 : Date.now() + 24 * hour,
       );
+      if (premium) run("INSERT INTO socialVip VALUES(?)", row.lastInsertRowid);
       if (funded) {
         const id =
           d.kind === "subscribe"
@@ -669,7 +683,7 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   }
   function feed(u) {
     return all(
-      `SELECT s.id,s.created,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own,b.qty,b.price,b.paid,
+      `SELECT s.id,s.created,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own,EXISTS(SELECT 1 FROM socialVip WHERE share=s.id) vip,b.qty,b.price,b.paid,
       (SELECT max(expires) FROM socialBoosts WHERE share=s.id AND expires>?) boostedUntil,
       w.worker IS NOT NULL earned,
       CASE WHEN s.owner=? THEN (SELECT count(*) FROM socialClicks WHERE share=s.id AND opened IS NOT NULL) END clicks

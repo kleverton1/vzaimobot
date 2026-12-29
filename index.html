@@ -2218,9 +2218,8 @@
     let spotlightNet = "telegram";
     function bannerCard(b, preview = false) {
       if (!b) {
-        const tg = spotlightNet === "telegram";
         return `<div class="vip polar"><span class="flurry"></span>
-        <div class="kicker">${tg ? "✦ VIP · 24 ЧАСА НА ГЛАВНОЙ" : "✦ ПРОДВИЖЕНИЕ В ЛЕНТЕ"}</div>
+        <div class="kicker">✦ VIP · 24 ЧАСА НА ГЛАВНОЙ</div>
         <div class="copy"><b>Ваш ${networks[spotlightNet]}</b></div>
         <div class="spotlight" role="group" aria-label="Где продвигаться">${platforms
           .slice(1)
@@ -2229,8 +2228,18 @@
               `<button data-act="spotlight:${n}" aria-pressed="${n === spotlightNet}" aria-label="${networks[n]}">${netMark(n)}</button>`,
           )
           .join("")}</div>
-        <span class="terms">${tg ? "До 100 действий по 10 Б" : "Вы выбираете бюджет"}</span>
-        ${tg ? btn("vip", "VIP за 1 000 Б", "vipAction") : btn("compose:" + spotlightNet, "Создать задание", "vipAction")}</div>`;
+        <span class="terms">Вы выбираете награду</span>
+        ${btn("vip:" + spotlightNet, "VIP от 1 000 Б", "vipAction")}</div>`;
+      }
+      if (b.net) {
+        const label = b.own
+          ? "Управлять"
+          : b.earned
+            ? "Награда получена"
+            : b.remaining
+              ? socialActions[b.kind] + " · +" + amount(b.price)
+              : "Смотреть";
+        return `<div class="vip t${{ threads: 0, instagram: 2, tiktok: 1, youtube: 2 }[b.net]}"><div class="kicker">✦ VIP · ${networks[b.net]}</div><div class="emblem">${netMark(b.net)}</div><div class="copy"><b>${esc(b.title)}</b><div>${socialActions[b.kind]} · ${b.paid}/${b.qty}<br>${b.remaining ? "Осталось " + b.remaining : "Награды разобраны"}</div></div>${btn("socialItem:" + b.share, label, "vipAction")}</div>`;
       }
       const available =
         preview || state.tasks.some((t) => t.id === b.id && !t.own);
@@ -2266,12 +2275,9 @@
         '</div><div class="emblem">' +
         art +
         '</div><div class="copy"><b>' +
-        esc(b?.title || "Ваш канал здесь") +
+        esc(b.title) +
         "</b><div>" +
-        esc(
-          b?.offer ||
-            "24 часа на главной. До 100 действий с наградой 10 Б за каждое.",
-        ) +
+        esc(b?.offer || "24 часа на главной. Награды включены в стоимость.") +
         "</div></div>" +
         (preview
           ? '<span class="sample">' + label + "</span>"
@@ -2301,7 +2307,13 @@
                 (paused ? "▶" : "❚❚") +
                 "</button>"
               : "") +
-            (!b.own ? btn("report:" + b.id, "Жалоба", "flag") : "") +
+            (!b.own
+              ? btn(
+                  b.net ? "reportShare:" + b.share : "report:" + b.id,
+                  "Жалоба",
+                  "flag",
+                )
+              : "") +
             btn(
               "vip",
               n === 5 ? "Все 5 мест заняты" : "＋ Разместить",
@@ -2309,7 +2321,7 @@
             ) +
             "</div>"
           : "");
-      if (b && !b.own) deck.querySelector(".vip").dataset.view = b.id;
+      if (b && !b.net && !b.own) deck.querySelector(".vip").dataset.view = b.id;
       watch();
       rotateAt = Date.now() + 5000;
     }
@@ -2354,6 +2366,9 @@
           state.banners.filter((b) => b.expires <= now()).map((b) => b.id),
         );
         state.tasks = state.tasks.filter((t) => !expired.has(t.id));
+        state.shares = state.shares.filter(
+          (s) => !expired.has("social-" + s.id),
+        );
         state.banners = state.banners.filter((b) => !expired.has(b.id));
         run("refresh");
         render();
@@ -2370,21 +2385,26 @@
             n +
             " новых зрителей. Это среднее за 30 дней, без гарантии охвата.";
     }
-    function vipForm() {
+    const vipRules =
+      "<p>VIP от 1 000 Б · 24 часа на главной. До 5 баннеров, смена каждые 5 секунд. Награды входят в стоимость. После их исчерпания показ продолжается. Число выполнений не гарантируется. При остановке или истечении срока возврата нет.</p>";
+    function vipForm(net) {
       const choices = state.channels.filter(
         (c) =>
           c.status === "approved" &&
           !state.campaigns.some((x) => x.channel === c.id && active(x)),
       );
-      const info =
-        "<p>1 000 Б за 24 часа на главной. До 100 действий по 10 Б включены. После исчерпания наград баннер ведёт в канал. Показы по очереди каждые 5 секунд.</p><p>" +
-        forecast(1000) +
-        "</p>";
+      const info = vipRules;
       const live = state.banners || [];
       if (live.some((b) => b.own))
         return show(
           "Ваш баннер уже на главной",
-          info + btn("channels", "Смотреть результаты"),
+          info +
+            btn(
+              live.find((b) => b.own).net
+                ? "socialItem:" + live.find((b) => b.own).share
+                : "channels",
+              "Смотреть результаты",
+            ),
         );
       if (live.length >= 5)
         return show(
@@ -2394,6 +2414,15 @@
             "</p>" +
             btn("refresh", "Обновить"),
         );
+      if (!net)
+        return show(
+          "VIP · Выберите площадку",
+          platforms
+            .slice(1)
+            .map((n) => btn("vip:" + n, networks[n], "soft"))
+            .join("") + info,
+        );
+      if (net !== "telegram") return shareForm(net, "all", true);
       if (!choices.length)
         return show(
           "VIP-размещение",
@@ -2416,24 +2445,24 @@
             .join("") +
           '</select></label><label>Оформление<select name="theme"><option value="0">Аметист</option><option value="1">Лагуна</option><option value="2">Закат</option></select></label><label>Что найдут в канале?<input name="offer" maxlength="65" minlength="3" placeholder="Например, идеи для поездок по России" required></label><label>Задание<select name="kind"><option value="sub">Подписка</option><option value="reaction">Реакция в обсуждении</option><option value="comment">Комментарий</option></select></label><label id="vipPost" hidden>Ссылка на пост<input name="post" type="url" required disabled placeholder="https://t.me/channel/123"></label>' +
           topicSelect +
+          budgetFields() +
           info +
-          "<p>Число выполнений не гарантируется. Плата фиксированная, без возврата при остановке. Один баннер на участника.</p>" +
-          (state.balance >= 1000
-            ? '<button class="primary">Разместить за 1 000 Б</button>'
-            : "<p>Не хватает " +
-              amount(1000 - state.balance) +
-              '</p><button type="button" class="primary" data-act="tasks">Заработать баллы</button>') +
+          '<button class="primary">Разместить</button>' +
           "</form>",
       );
       const f = $("#body form"),
         v = f.elements;
       f.dataset.nonce = crypto.randomUUID();
+      v.price.value = 10;
+      const updateVip = bindBudget(f, true);
       f.oninput = () => {
+        updateVip();
         const c = choices.find((c) => c.id === v.channel.value);
         $("#vipPost").hidden = v.post.disabled = v.kind.value === "sub";
         $("#preview").innerHTML = bannerCard(
           {
             channel: c.id,
+            price: Number(v.price.value),
             title: c.title,
             theme: Number(v.theme.value),
             kind: v.kind.value,
@@ -2458,7 +2487,9 @@
             : c.closed
               ? "Остановлено"
               : "На главной до " + when(c.vipUntil)) +
-          "</p><p>Размещение · 1 000 Б<br>Оплачено " +
+          "</p><p>Размещение · " +
+          amount(c.price * c.qty) +
+          "<br>Оплачено " +
           c.paid +
           " из " +
           c.qty +
@@ -2537,9 +2568,7 @@
         const mixed = platform === "all";
         const feedTasks = mixed ? mixedFeed(tasks, state.shares) : tasks;
         view.innerHTML =
-          (mixed || platform === "telegram"
-            ? '<div id="deck" aria-live="off"></div>'
-            : "") +
+          '<div id="deck" aria-live="off"></div>' +
           winterQuest() +
           '<div class="row task-heading"><h1>Задания <small>' +
           (mixed || platform === "telegram"
@@ -2885,10 +2914,12 @@
           stats +
           "<p>Уникальных переходов · " +
           s.clicks +
-          "<br>В резерве · " +
+          (s.vip ? "<br>Осталось на награды · " : "<br>В резерве · ") +
           amount((s.qty - s.paid) * s.price) +
           "</p>"
         );
+      if (s.vip && !s.earned && s.paid >= s.qty)
+        return stats + "<p>Награды разобраны</p>" + open;
       if (s.earned)
         return (
           stats +
@@ -2919,20 +2950,30 @@
         "</b><p>" +
         esc(s.url) +
         "</p>" +
-        (s.boostedUntil > now()
-          ? '<p class="promoted">↑ Поднято до ' + when(s.boostedUntil) + "</p>"
-          : s.own && s.qty
-            ? btn("promoteSocial:" + s.id, "Поднять на сутки · 10 Б", "soft")
-            : "") +
+        (s.vip
+          ? "<p>VIP до " +
+            when(s.expires) +
+            " · " +
+            amount(s.price * s.qty) +
+            "</p>"
+          : s.boostedUntil > now()
+            ? '<p class="promoted">↑ Поднято до ' +
+              when(s.boostedUntil) +
+              "</p>"
+            : s.own && s.qty
+              ? btn("promoteSocial:" + s.id, "Поднять на сутки · 10 Б", "soft")
+              : "") +
         socialControls(s) +
         btn(
           (s.own ? "removeShare:" : "reportShare:") + s.id,
           s.own
-            ? s.status === "review"
-              ? "Отменить и вернуть 10 Б"
-              : s.qty
-                ? "Остановить и вернуть " + amount((s.qty - s.paid) * s.price)
-                : "Снять с показа"
+            ? s.vip
+              ? "Снять VIP без возврата"
+              : s.status === "review"
+                ? "Отменить и вернуть 10 Б"
+                : s.qty
+                  ? "Остановить и вернуть " + amount((s.qty - s.paid) * s.price)
+                  : "Снять с показа"
             : "Пожаловаться",
           "report",
         )
@@ -2981,9 +3022,13 @@
       const qty = price > 0 ? Math.floor(budget / price) : 0;
       return { price, budget, qty, cost: price * qty };
     }
-    function bindBudget(f) {
+    function bindBudget(f, vip = false) {
       const v = f.elements,
         submit = f.querySelector("button.primary");
+      if (vip) {
+        v.budget.min = 1000;
+        v.budget.value = 1000;
+      }
       const labels = {
         like: "За лайк",
         comment: "За комментарий",
@@ -2993,7 +3038,7 @@
       };
       function update() {
         const { price, budget, qty, cost } = budgetValues(f);
-        const sub = v.kind.value === "sub";
+        const sub = !vip && v.kind.value === "sub";
         v.price.min = sub ? 2 : 1;
         v.price.max = sub ? 5 : 20;
         f.querySelector("#unitLabel").textContent =
@@ -3007,15 +3052,18 @@
                 " до " +
                 v.price.max +
                 " Б, целым числом."
-              : !v.budget.validity.valid
-                ? "Укажите бюджет в целых баллах."
-                : budget > state.balance
-                  ? "Не хватает " + amount(budget - state.balance)
-                  : qty < 1
-                    ? "Для одного выполнения нужно " + amount(price)
-                    : qty > 10000
-                      ? "Максимум 10 000 выполнений. Уменьшите бюджет."
-                      : "";
+              : vip && cost < 1000
+                ? "VIP от 1 000 Б. При этой награде укажите минимум " +
+                  amount(Math.ceil(1000 / price) * price)
+                : !v.budget.validity.valid
+                  ? "Укажите бюджет в целых баллах."
+                  : budget > state.balance
+                    ? "Не хватает " + amount(budget - state.balance)
+                    : qty < 1
+                      ? "Для одного выполнения нужно " + amount(price)
+                      : qty > 10000
+                        ? "Максимум 10 000 выполнений. Уменьшите бюджет."
+                        : "";
         const output = f.querySelector("output");
         output.classList.toggle("warning", !!warning);
         output.innerHTML =
@@ -3045,9 +3093,9 @@
       v.price.oninput = v.budget.oninput = update;
       return update;
     }
-    function shareForm(net = platform, action = intent) {
+    function shareForm(net = platform, action = intent, vip = false) {
       show(
-        networks[net],
+        (vip ? "VIP · " : "") + networks[net],
         '<form data-form="sharePost"><label>Действие<select name="kind">' +
           Object.entries(socialActions)
             .map(([v, n]) => '<option value="' + v + '">' + n + "</option>")
@@ -3058,16 +3106,18 @@
             : "Укажите прямую ссылку без сокращений.") +
           "</p>" +
           budgetFields() +
-          '<p>Бот фиксирует переход. Действие подтверждает участник. При остановке вернём остаток бюджета.</p><p>Азартные игры и 18+ запрещены.</p><button class="primary">Разместить</button></form>',
+          (vip ? vipRules : "<p>При остановке вернём остаток бюджета.</p>") +
+          '<p>Бот фиксирует переход. Действие подтверждает участник.</p><p>Азартные игры и 18+ запрещены.</p><button class="primary">Разместить</button></form>',
       );
       const f = $("#body form"),
         v = f.elements;
       f.dataset.net = net;
+      f.dataset.vip = String(vip);
       f.dataset.nonce = crypto.randomUUID();
       v.kind.value = action === "all" ? "like" : action;
-      const updateCost = bindBudget(f);
+      const updateCost = bindBudget(f, vip);
       v.kind.onchange = () => {
-        v.price.value = socialPrice[v.kind.value];
+        v.price.value = vip ? 10 : socialPrice[v.kind.value];
         updateCost();
         const sub = v.kind.value === "subscribe";
         v.url.placeholder = examples[net][+sub];
@@ -3283,11 +3333,13 @@
       const waiting = t.waiting || 0;
       const status = t.own
         ? "Управлять"
-        : t.earned
-          ? "Получено"
-          : t.price
-            ? "+" + amount(t.price)
-            : "Без награды";
+        : t.vip && t.paid >= t.qty && !t.earned
+          ? "Смотреть"
+          : t.earned
+            ? "Получено"
+            : t.price
+              ? "+" + amount(t.price)
+              : "Без награды";
       const labels = [t.own && "Ваше задание", promo && tag]
         .filter(Boolean)
         .join(" · ");
@@ -3548,6 +3600,7 @@
         kindFilter = "all";
         rewardFilter = 0;
         platform = value;
+        if (value !== "all") spotlightNet = value;
         intent = "all";
         completed = false;
         render();
@@ -3563,12 +3616,18 @@
         await api("share", {
           op: "add",
           net: form.dataset.net,
+          vip: form.dataset.vip === "true",
           kind: form.elements.kind.value,
           url: form.elements.url.value,
           nonce: form.dataset.nonce,
           ...budgetValues(form),
         });
-        platform = form.dataset.net;
+        if (form.dataset.vip === "true") {
+          page = "tasks";
+          platform = "all";
+          position = 0;
+          completed = false;
+        } else platform = form.dataset.net;
         intent = "all";
         render();
         modal.close();
@@ -3589,14 +3648,21 @@
         const s = (key === "visitShare" ? state.shares : state.shareQueue).find(
           (s) => s.id === id,
         );
-        if (key === "visitShare" && s.qty) {
+        if (key === "visitShare" && s.qty && s.paid < s.qty) {
           if (s.own || s.earned) return;
           await api("share", { op: "visit", id });
           return tg.openLink(state.visitUrl);
         }
         return tg.openLink(s.url);
       }
-      if (key === "removeShare") {
+      if (key === "removeShare" && state.shares.find((s) => s.id === id)?.vip)
+        return show(
+          "Снять VIP-баннер?",
+          "<p>Показ прекратится. Баллы за размещение не возвращаются.</p>" +
+            btn("removeVip:" + id, "Снять без возврата") +
+            btn("close", "Отмена", "soft"),
+        );
+      if (key === "removeShare" || key === "removeVip") {
         await api("share", { op: "remove", id });
         modal.close();
         return;
@@ -3804,7 +3870,7 @@
         $('#deck [aria-pressed="true"]')?.focus({ preventScroll: true });
         return;
       }
-      if (key === "vip") return vipForm();
+      if (key === "vip") return vipForm(value);
       if (key === "prevVip" || key === "nextVip")
         return drawDeck(key === "prevVip" ? -1 : 1);
       if (key === "pauseVip") {
@@ -3822,6 +3888,7 @@
           ...Object.fromEntries(new FormData(form)),
           topic: Number(form.elements.topic.value),
           theme: Number(form.elements.theme.value),
+          ...budgetValues(form),
           nonce: form.dataset.nonce,
         });
         page = "tasks";
@@ -4450,7 +4517,7 @@
       if (key === "stop" && state.campaigns.find((c) => c.id === id)?.vipUntil)
         return show(
           "Снять VIP-баннер?",
-          "<p>Показ прекратится. 1 000 Б за размещение не возвращаются. Участники смогут получить остаток за уже принятые заявки.</p>" +
+          "<p>Показ прекратится. Плата за размещение не возвращается. Участники смогут получить остаток за уже принятые заявки.</p>" +
             btn("confirm:" + id, "Снять без возврата") +
             btn("close", "Отмена", "soft"),
         );

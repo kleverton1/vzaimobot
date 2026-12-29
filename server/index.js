@@ -269,7 +269,21 @@ const checks = proofs({
 });
 social = community({ db, one, all, run, transaction, requireThat, telegram });
 const grow = growth({ db, one, all, run, transaction, check: requireThat });
+function checkVipSlot(user) {
+  const slots = all(
+    `SELECT c.owner FROM vip v JOIN campaigns c ON c.id=v.campaign WHERE c.closed=0 AND v.expires>?
+ UNION ALL SELECT s.owner FROM socialVip v JOIN shares s ON s.id=v.share WHERE s.status='open' AND s.expires>?`,
+    Date.now(),
+    Date.now(),
+  );
+  requireThat(slots.length < 5, "Все пять мест заняты. Баллы не списаны.");
+  requireThat(
+    !slots.some((x) => x.owner === user),
+    "У вас уже есть VIP-баннер.",
+  );
+}
 const outside = external({
+  checkVipSlot,
   db,
   one,
   all,
@@ -486,6 +500,16 @@ function snapshot(user) {
     Date.now(),
   );
 
+  const shares = outside.feed(user);
+  for (const s of shares)
+    if (s.vip && s.status === "open")
+      banners.push({
+        ...s,
+        id: "social-" + s.id,
+        share: s.id,
+        remaining: s.qty - s.paid,
+      });
+  banners.sort((a, b) => b.expires - a.expires);
   const history = all(
     "SELECT a.channel,a.points,coalesce(h.title,(SELECT title FROM holds WHERE target=a.channel AND user=a.user)) AS title FROM awards a LEFT JOIN channels h ON h.id=a.channel WHERE a.user=?",
     user,
@@ -552,7 +576,7 @@ function snapshot(user) {
       one("SELECT points FROM welcomeBonus WHERE user=?", user)?.points ?? 0,
     welcomePoints,
     subscriptionPause: checks.pauseUntil(user),
-    shares: outside.feed(user),
+    shares,
     shareCharges: outside.charges(user),
     external: outside.list(user),
     community: social.profile(user),
@@ -1099,8 +1123,9 @@ async function action(path, user, data) {
   if (path === "/publish" || path === "/vip") {
     const premium = path === "/vip";
     const { channel, nonce, theme, offer } = data;
-    const price = premium ? 10 : data.price,
-      qty = premium ? 100 : data.qty;
+    const legacy = premium && data.budget === undefined;
+    const price = legacy ? 10 : data.price,
+      qty = legacy ? 100 : data.qty;
     if (premium)
       requireThat(
         Number.isInteger(theme) &&
@@ -1142,25 +1167,17 @@ async function action(path, user, data) {
         one("SELECT id FROM campaigns WHERE owner=? AND nonce=?", user, nonce)
       )
         return;
-      if (premium) {
-        const slots = all(
-          "SELECT c.owner FROM vip v JOIN campaigns c ON c.id=v.campaign WHERE c.closed=0 AND v.expires>?",
-          Date.now(),
-        );
-        requireThat(
-          slots.length < 5,
-          "Все пять мест заняты. Баллы не списаны.",
-        );
-        requireThat(
-          !slots.some((x) => x.owner === user),
-          "У вас уже есть VIP-баннер.",
-        );
-      }
+      if (premium) checkVipSlot(user);
       requireThat(
         !one("SELECT id FROM campaigns WHERE channel=? AND " + active, channel),
         "У канала уже есть активное задание.",
       );
-      if (!premium && data.budget !== undefined)
+      if (premium)
+        requireThat(
+          price <= 20 && price * qty >= 1000,
+          "VIP стоит от 1 000 Б. Награда — до 20 Б.",
+        );
+      if (data.budget !== undefined)
         requireThat(
           Number.isSafeInteger(data.budget) &&
             Math.floor(data.budget / price) === qty &&

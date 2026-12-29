@@ -378,9 +378,59 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal(ad.banners[0].own, 1);
   assert.equal(ad.campaigns[0].qty, 100);
   assert.equal((await call(1, "vip", vip)).balance, 2002);
+  const paidVip = {
+    op: "add",
+    net: "threads",
+    kind: "like",
+    url: "https://threads.com/@user/post/ABCDEF",
+    nonce: "test-vip-threads",
+    vip: true,
+    price: 7,
+    qty: 143,
+    cost: 1001,
+    budget: 1001,
+  };
+  assert.match((await call(1, "share", paidVip)).message, /уже есть VIP/);
+  assert.match(
+    (await call(1, "share", { ...paidVip, qty: 142, cost: 994, budget: 1000 }))
+      .message,
+    /1 000/,
+  );
+  const links = {
+    threads: paidVip.url,
+    instagram: "https://instagram.com/p/ABCDEF",
+    youtube: "https://youtu.be/ABCDEF12345",
+    tiktok: "https://www.tiktok.com/@user/video/1234567890123456789",
+  };
+  let buyer = 200;
+  for (const [net, url] of Object.entries(links)) {
+    buyer++;
+    await call(buyer, "state");
+    fixture.prepare("INSERT INTO awards VALUES(?,'fixture',2000)").run(buyer);
+    const order = { ...paidVip, net, url };
+    const result = await call(buyer, "share", order);
+    assert.equal(result.balance, 999, result.message);
+    assert.equal(result.banners.find((b) => b.own).remaining, 143);
+    assert.equal((await call(buyer, "share", order)).balance, 999);
+  }
+  assert.equal((await call(22, "state")).banners.length, 5);
+  assert.match(
+    (
+      await call(1, "share", {
+        ...paidVip,
+        url: "https://threads.com/@other/post/NEWSABC",
+      })
+    ).message,
+    /пять мест/,
+  );
+  const ownBanner = (await call(201, "state")).banners.find((b) => b.own);
+  assert.equal(
+    (await call(201, "share", { op: "remove", id: ownBanner.share })).balance,
+    999,
+  );
   const job = { id: ad.banners[0].id };
   assert.ok((await call(1, "start", job)).message);
-  assert.equal((await call(22, "state")).banners[0].price, 10);
+  assert.equal((await call(22, "state")).banners.find((b) => !b.net).price, 10);
   await call(22, "start", job);
   await join(22);
   const vipPending = await call(22, "check-subscription", job);
@@ -395,7 +445,26 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     (await call(22, "collect", { id: vipPending.reports[0].id })).balance,
     10,
   );
-  const again = await call(1, "vip", { ...vip, nonce: "vip-00002" });
+  assert.match(
+    (
+      await call(1, "vip", {
+        ...vip,
+        budget: 999,
+        price: 9,
+        qty: 111,
+        nonce: "vip-00002",
+      })
+    ).message,
+    /1 000/,
+  );
+  const again = await call(1, "vip", {
+    ...vip,
+    budget: 1000,
+    price: 8,
+    qty: 125,
+    nonce: "vip-00002",
+  });
+  assert.equal(again.banners[0].price, 8);
   assert.equal(
     (await call(1, "stop", { id: again.banners[0].id })).balance,
     1002,
