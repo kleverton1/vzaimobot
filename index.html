@@ -1557,9 +1557,15 @@
           [s.waiting, "Проверяются"],
           [s.referrals, "Рефералов"],
           [s.banned, "В блоке"],
-          [amount(s.issued), "Стартовые"],
-          [amount(s.reserved), "Заявки"],
+          [amount(s.issued), "За стартовую подписку"],
+          [amount(s.reserved), "В заявках"],
           [s.tickets, "Обращения"],
+        ]) +
+        "<p><b>Бонус за вход · один раз</b></p>" +
+        metrics([
+          [amount(state.welcomePoints), "На человека"],
+          [state.welcomeStats.recipients, "Получили"],
+          [amount(state.welcomeStats.total), "Выдано всего"],
         ]) +
         '<form data-form="lookup"><label>Telegram ID<input type="text" inputmode="numeric" name="user" required pattern="[0-9]{1,16}" placeholder="Найти участника"></label><button class="soft">Проверить аккаунт</button></form></article>' +
         "<details><summary>Чёрный список и сигналы · " +

@@ -444,6 +444,9 @@ async function moderation(path, user, d, mailId) {
       shareQueue: outside.reviewShares(d),
       externalQueue: outside.moderate(user, d),
       ...social.moderate(user, d, balance),
+      welcomeStats: one(
+        "SELECT count(*) recipients,coalesce(sum(points),0) total FROM welcomeBonus",
+      ),
       proofs: checks.queue(),
       queue: all(
         "SELECT h.*,r.status,r.description FROM channels h JOIN reviews r ON r.channel=h.id ORDER BY r.status='pending' DESC,h.rowid DESC",

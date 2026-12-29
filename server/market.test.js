@@ -129,6 +129,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   assert.equal((await call(91, "state")).balance, 50);
   assert.equal((await call(91, "welcome")).balance, 50);
   assert.equal((await call(92, "state")).welcomeClaimed, 0);
+  const overview = await call(5, "admin");
+  assert.deepEqual(overview.welcomeStats, { recipients: 1, total: 50 });
+  assert.equal(overview.summary.issued, 0);
   const channel = { handle: "https://t.me/second" };
   assert.ok((await call(2, "channels", channel)).message);
   assert.equal((await call(1, "channels", channel)).channels.length, 1);
