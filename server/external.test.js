@@ -386,3 +386,40 @@ test("paid social boost is owner-only, charged once and expires in 24 hours", (t
   a.share(1, { op: "remove", id: 1 });
   assert.equal(a.delta(1), -20);
 });
+test("custom social price reserves complete actions only and returns unused points", (t) => {
+  const a = setup(t, 50);
+  let time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  a.db.exec("INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL)");
+  const d = {
+    op: "add",
+    nonce: "test-budget-1",
+    net: "threads",
+    kind: "comment",
+    price: 6,
+    budget: 50,
+    qty: 8,
+    cost: 48,
+    url: "https://threads.com/@user/post/ABCDEF",
+  };
+  for (const patch of [
+    { price: 0 },
+    { price: 21, budget: 42, qty: 2, cost: 42 },
+    { price: 1.5, budget: 3, qty: 2, cost: 3 },
+    { budget: 51 },
+    { cost: 47 },
+    { qty: 7, cost: 42 },
+  ])
+    assert.throws(() => a.share(1, { ...d, ...patch }));
+  a.share(1, d);
+  a.share(1, d);
+  assert.equal(a.delta(1), -48);
+  const { id, price, qty } = a.feed(2)[0];
+  assert.deepEqual([price, qty], [6, 8]);
+  a.follow(a.share(2, { op: "visit", id }));
+  time += 5100;
+  a.share(2, { op: "confirm", id, price: 20 });
+  assert.equal(a.delta(2), 6);
+  a.share(1, { op: "remove", id });
+  assert.equal(a.delta(1), -6);
+});

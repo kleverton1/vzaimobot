@@ -267,6 +267,57 @@
       padding: 21px;
       color: inherit;
     }
+    .budget-box {
+      margin: 14px 0;
+      padding: 13px;
+      border-radius: 16px;
+      background: #f4f2ff;
+      font-size: 14px;
+    }
+    .budget-head,
+    .budget-shortcuts {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .budget-head b,
+    .budget-box output b {
+      color: #5532cf;
+    }
+    .budget-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+      align-items: end;
+    }
+    .budget-grid label {
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .budget-grid input {
+      background: white;
+      font-weight: 700;
+      margin: 6px 0;
+    }
+    .budget-shortcuts button {
+      flex: 1;
+      background: #e6e0ff;
+      color: #5033bb;
+      font-size: 12px;
+      min-height: 34px;
+      padding: 4px;
+    }
+    .budget-box output {
+      display: block;
+      margin-top: 12px;
+      line-height: 1.55;
+    }
+    .budget-box output.warning {
+      color: #b02343;
+    }
     .welcome-points {
       text-align: center;
       padding: 20px;
@@ -2418,6 +2469,86 @@
           "<article>Пока нет ссылок по выбранным условиям.</article>")
       );
     }
+    function budgetFields(initial = 10) {
+      return `<div class="budget-box">
+        <div class="budget-head">Баланс <b>${amount(state.balance)}</b></div>
+        <div class="budget-grid">
+        <label><span id="unitLabel">За действие, Б</span><input type="number" name="price" inputmode="numeric" min="1" max="20" required></label>
+        <label>Бюджет, Б<input type="number" name="budget" inputmode="numeric" min="1" value="${Math.max(1, Math.min(initial, Math.floor(state.balance)))}" required></label>
+        </div>
+        <div class="budget-shortcuts"><button type="button" data-part="0.5">Половина</button><button type="button" data-part="1">Весь баланс</button></div>
+        <output aria-live="polite"></output></div>`;
+    }
+    function budgetValues(f) {
+      const price = Number(f.elements.price.value),
+        budget = Number(f.elements.budget.value);
+      const qty = price > 0 ? Math.floor(budget / price) : 0;
+      return { price, budget, qty, cost: price * qty };
+    }
+    function bindBudget(f) {
+      const v = f.elements,
+        submit = f.querySelector("button.primary");
+      const labels = {
+        like: "За лайк",
+        comment: "За комментарий",
+        subscribe: "За подписку",
+        sub: "За подписку",
+        reaction: "За реакцию",
+      };
+      function update() {
+        const { price, budget, qty, cost } = budgetValues(f);
+        const sub = v.kind.value === "sub";
+        v.price.min = sub ? 2 : 1;
+        v.price.max = sub ? 5 : 20;
+        f.querySelector("#unitLabel").textContent =
+          labels[v.kind.value] + ", Б";
+        const warning =
+          state.balance < 1
+            ? "Сначала заработайте баллы"
+            : !v.price.validity.valid
+              ? "Награда — от " +
+                v.price.min +
+                " до " +
+                v.price.max +
+                " Б, целым числом."
+              : !v.budget.validity.valid
+                ? "Укажите бюджет в целых баллах."
+                : budget > state.balance
+                  ? "Не хватает " + amount(budget - state.balance)
+                  : qty < 1
+                    ? "Для одного выполнения нужно " + amount(price)
+                    : qty > 10000
+                      ? "Максимум 10 000 выполнений. Уменьшите бюджет."
+                      : "";
+        const output = f.querySelector("output");
+        output.classList.toggle("warning", !!warning);
+        output.innerHTML =
+          warning ||
+          "<b>Выполнений · " +
+            qty +
+            "</b><br>" +
+            qty +
+            " × " +
+            amount(price) +
+            " = " +
+            amount(cost) +
+            "<br>Останется на балансе " +
+            amount(state.balance - cost);
+        submit.disabled = !!warning;
+        submit.textContent = warning
+          ? "Разместить"
+          : "Разместить за " + amount(cost);
+      }
+      f.querySelectorAll("[data-part]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            v.budget.value = Math.floor(state.balance * Number(b.dataset.part));
+            update();
+          }),
+      );
+      v.price.oninput = v.budget.oninput = update;
+      return update;
+    }
     function shareForm() {
       show(
         networks[platform],
@@ -2429,32 +2560,17 @@
           (platform === "threads"
             ? "Вставьте прямую ссылку или скопируйте её через «Поделиться» в Threads."
             : "Укажите прямую ссылку без сокращений.") +
-          '</p><details><summary id="volume"></summary><label>Количество выполнений<input name="qty" type="number" min="1" max="10000" inputmode="numeric" required></label></details><p>Бот фиксирует переход. Выполнение подтверждает сам участник. Задание действует до исчерпания бюджета. При остановке остаток вернётся.</p><p>Нужна подписка на @vzainosti. Азартные игры и 18+ запрещены.</p><button class="primary">Разместить</button></form>',
+          "</p>" +
+          budgetFields() +
+          '<p>Бот фиксирует переход. Действие подтверждает участник. При остановке вернём остаток бюджета.</p><p>Нужна подписка на @vzainosti. Азартные игры и 18+ запрещены.</p><button class="primary">Разместить</button></form>',
       );
       const f = $("#body form"),
         v = f.elements;
       f.dataset.nonce = crypto.randomUUID();
       v.kind.value = intent === "all" ? "like" : intent;
-      function updateCost() {
-        const price = socialPrice[v.kind.value],
-          qty = Number(v.qty.value),
-          cost = price * qty;
-        $("#volume").textContent =
-          qty + " × " + amount(price) + " · Изменить количество";
-        const b = f.querySelector("button");
-        b.disabled = !v.qty.validity.valid || cost > state.balance;
-        b.textContent = !v.qty.validity.valid
-          ? "Укажите от 1 до 10 000"
-          : cost > state.balance
-            ? "Не хватает " + amount(cost - state.balance)
-            : "Разместить за " + amount(cost);
-      }
-      v.qty.oninput = updateCost;
+      const updateCost = bindBudget(f);
       v.kind.onchange = () => {
-        v.qty.value = Math.max(
-          1,
-          Math.floor(Math.min(10, state.balance) / socialPrice[v.kind.value]),
-        );
+        v.price.value = socialPrice[v.kind.value];
         updateCost();
         const sub = v.kind.value === "subscribe";
         v.url.placeholder = examples[platform][+sub];
@@ -2957,12 +3073,10 @@
         await api("share", {
           op: "add",
           net: platform,
-          cost:
-            socialPrice[form.elements.kind.value] *
-            Number(form.elements.qty.value),
+          kind: form.elements.kind.value,
+          url: form.elements.url.value,
           nonce: form.dataset.nonce,
-          ...Object.fromEntries(new FormData(form)),
-          qty: Number(form.elements.qty.value),
+          ...budgetValues(form),
         });
         intent = "all";
         render();
@@ -3784,36 +3898,26 @@
             value +
             '"><label>Тип задания<select name="kind"><option value="sub">Подписка</option><option value="comment">Комментарий</option><option value="reaction">Реакция в обсуждении</option></select></label><div id="postfields" hidden><label>Ссылка на пост<input name="post" type="url" placeholder="https://t.me/channel/123"></label><p>Подключите бота администратором к группе обсуждений до выхода поста. Для реакций учитывается только исходное сообщение в группе. Комментарии проверяет модератор.</p></div>' +
             topicSelect +
-            '<label class="tick"><input name="strict" type="checkbox">Только по интересам</label><p>Задание остаётся в списке, пока не закончится выделенный бюджет или вы сами его не остановите.</p><label id="period">Повторная проверка выполнения<select name="days"><option value="1">Через сутки</option><option value="3">Через 3 дня</option><option value="7">Через неделю</option></select></label><p>30% после подтверждения, 70% после повторной проверки. Если проверка не пройдена, место освобождается. Подписки 2–5 Б, остальные действия 1–20 Б.</p><label>Баллы за действие<input type="number" inputmode="numeric" name="price" value="' +
-            Math.min(2, Math.floor(state.balance)) +
-            '" min="1" max="20" required></label><label>Количество действий<input type="number" inputmode="numeric" name="qty" value="1" min="1" max="10000" required></label><output></output><button class="primary">Опубликовать</button></form>',
+            '<label class="tick"><input name="strict" type="checkbox">Только по интересам</label><p>Задание остаётся в списке, пока не закончится выделенный бюджет или вы сами его не остановите.</p><label id="period">Повторная проверка выполнения<select name="days"><option value="1">Через сутки</option><option value="3">Через 3 дня</option><option value="7">Через неделю</option></select></label><p>30% после подтверждения, 70% после повторной проверки. Если проверка не пройдена, место освобождается. Подписки 2–5 Б, остальные действия 1–20 Б.</p>' +
+            budgetFields(2) +
+            '<button class="primary">Опубликовать</button></form>',
         );
         const f = $("#body form");
+        f.elements.price.value = plan?.price ?? 2;
         if (plan) {
-          f.elements.price.value = plan.price;
-          f.elements.qty.value = plan.qty;
+          f.elements.budget.value = plan.price * plan.qty;
           plan = null;
         }
+        const updateBudget = bindBudget(f);
         f.dataset.nonce = crypto.randomUUID();
         f.oninput = () => {
           $("#postfields").hidden = f.elements.post.disabled =
             f.elements.kind.value === "sub";
           const sub = f.elements.kind.value === "sub";
           $("#period").hidden = !sub;
-          f.elements.price.min = sub ? 2 : 1;
-          f.elements.price.max = sub ? 5 : 20;
           f.elements.strict.disabled = f.elements.topic.value === "0";
           f.elements.post.required = !f.elements.post.disabled;
-          const cost = f.elements.qty.value * f.elements.price.value;
-          f.querySelector("output").textContent =
-            cost > state.balance
-              ? "Не хватает " + amount(cost - state.balance)
-              : "В резерв · " +
-                cost +
-                " Б. Останется " +
-                amount(state.balance - cost);
-          f.querySelector("button").disabled =
-            cost > state.balance || !f.checkValidity();
+          updateBudget();
         };
         f.onchange = f.oninput;
         return f.oninput();
@@ -3826,8 +3930,7 @@
           topic: Number(form.elements.topic.value),
           strict: form.elements.strict.checked,
           days: Number(form.elements.days.value),
-          price: Number(form.elements.price.value),
-          qty: Number(form.elements.qty.value),
+          ...budgetValues(form),
           nonce: form.dataset.nonce,
         });
         page = "channels";

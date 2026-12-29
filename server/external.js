@@ -549,7 +549,20 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
       );
       return;
     }
-    const price = { like: 2, comment: 5, subscribe: 7 }[d.kind];
+    const custom = d.price !== undefined || d.budget !== undefined;
+    const price = custom
+      ? d.price
+      : { like: 2, comment: 5, subscribe: 7 }[d.kind];
+    if (custom)
+      check(
+        Number.isSafeInteger(price) &&
+          price >= 1 &&
+          price <= 20 &&
+          Number.isSafeInteger(d.budget) &&
+          d.budget >= price &&
+          Math.floor(d.budget / price) === d.qty,
+        "Проверьте награду и бюджет задания.",
+      );
     const funded = d.qty !== undefined;
     const cost = funded ? price * d.qty : 10;
     check(
@@ -617,8 +630,10 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     );
     transaction(() => {
       check(
-        balance(u) >= cost,
-        "Недостаточно баллов. Для размещения нужно " + cost + " Б.",
+        balance(u) >= (custom ? d.budget : cost),
+        "Недостаточно баллов. Для размещения нужно " +
+          (custom ? d.budget : cost) +
+          " Б.",
       );
       const row = run(
         "INSERT INTO shares(owner,net,kind,url,title,created,status,expires) VALUES(?,?,?,?,?,?,'open',?)",

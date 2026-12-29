@@ -1149,6 +1149,13 @@ async function action(path, user, data) {
         !one("SELECT id FROM campaigns WHERE channel=? AND " + active, channel),
         "У канала уже есть активное задание.",
       );
+      if (!premium && data.budget !== undefined)
+        requireThat(
+          Number.isSafeInteger(data.budget) &&
+            Math.floor(data.budget / price) === qty &&
+            data.budget <= balance(user),
+          "Проверьте бюджет задания.",
+        );
       requireThat(
         balance(user) >= price * qty,
         "Недостаточно баллов. Уменьшите бюджет или выполните задания.",
