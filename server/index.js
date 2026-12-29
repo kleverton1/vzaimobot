@@ -75,6 +75,15 @@ CREATE INDEX IF NOT EXISTS boosts_campaign ON boosts(campaign,expires);
 CREATE TABLE IF NOT EXISTS starts(user INTEGER, campaign INTEGER, PRIMARY KEY(user,campaign));
 CREATE INDEX IF NOT EXISTS campaign_owner ON campaigns(owner);
 `);
+if (
+  !db
+    .prepare("PRAGMA table_info(campaigns)")
+    .all()
+    .some((c) => c.name === "created")
+)
+  db.exec(
+    "ALTER TABLE campaigns ADD COLUMN created INTEGER NOT NULL DEFAULT 0",
+  );
 const one = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -481,7 +490,7 @@ function snapshot(user) {
     user,
   );
   const tasks = all(
-    `SELECT t.topic,t.days,(SELECT cost FROM boosts WHERE campaign=c.id AND expires>? ORDER BY id DESC LIMIT 1) AS boosted,c.owner=? AS own,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
+    `SELECT c.created,t.topic,t.days,(SELECT cost FROM boosts WHERE campaign=c.id AND expires>? ORDER BY id DESC LIMIT 1) AS boosted,c.owner=? AS own,c.id,c.price,spec.kind,spec.post,spec.room,spec.root,h.title,h.handle,
  EXISTS(SELECT 1 FROM attempts s WHERE s.user=? AND s.campaign=c.id) AS started
  FROM campaigns c JOIN specs spec ON spec.campaign=c.id LEFT JOIN targeting t ON t.campaign=c.id JOIN channels h ON h.id=c.channel WHERE (SELECT status FROM reviews WHERE channel=h.id)='approved' AND ${active}
  AND NOT EXISTS(SELECT 1 FROM people WHERE user=c.owner AND blocked IS NOT NULL)
@@ -1133,12 +1142,13 @@ async function action(path, user, data) {
         channel,
       );
       const placement = run(
-        "INSERT INTO campaigns(owner,channel,price,qty,nonce) VALUES(?,?,?,?,?)",
+        "INSERT INTO campaigns(owner,channel,price,qty,nonce,created) VALUES(?,?,?,?,?,?)",
         user,
         channel,
         price,
         qty,
         nonce,
+        Date.now(),
       );
       run(
         "INSERT INTO specs VALUES(?,?,?,?,?,?)",

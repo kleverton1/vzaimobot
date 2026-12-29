@@ -890,7 +890,7 @@
     }
     .platforms {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: 0.76fr repeat(5, minmax(0, 1fr));
       gap: 4px;
       margin: 6px 0 15px;
     }
@@ -898,7 +898,7 @@
       min-width: 0;
       flex-direction: column;
       gap: 6px;
-      font-size: clamp(10px, 2.9vw, 13px);
+      font-size: clamp(9px, 2.55vw, 13px);
       padding: 9px 0;
       background: white;
       min-height: 64px;
@@ -921,9 +921,16 @@
       aspect-ratio: auto;
       height: clamp(29px, 8.5vw, 36px);
     }
-    @media (max-width: 350px) {
+    .platforms .mark.all {
+      background: #6545ef;
+    }
+    @media (max-width: 370px) {
+      .platforms {
+        gap: 2px;
+        margin-inline: -6px;
+      }
       .platforms button {
-        font-size: 9.5px;
+        font-size: clamp(8px, 2.52vw, 9.5px);
         letter-spacing: -0.25px;
       }
     }
@@ -1391,6 +1398,7 @@
           sub: "Подписки",
           comment: "Комментарии",
           reaction: "Реакции",
+          ...(platform === "all" ? { like: "Лайки" } : {}),
         })
           .map(
             ([v, l]) =>
@@ -1866,26 +1874,28 @@
       $("#money").textContent = amount(balance);
       const heading = "<h1>" + sections[page] + "</h1>";
       if (page === "tasks") {
+        const mixed = platform === "all";
+        const feedTasks = mixed ? mixedFeed(tasks, state.shares) : tasks;
         view.innerHTML =
-          (platform === "telegram"
+          (mixed || platform === "telegram"
             ? '<div id="deck" aria-live="off"></div>'
             : "") +
           '<div class="row task-heading"><h1>Задания <small>' +
-          (platform === "telegram"
-            ? tasks.length
+          (mixed || platform === "telegram"
+            ? feedTasks.length
             : state.shares.filter((s) => s.net === platform).length) +
           "</small></h1>" +
           btn("refresh", "Обновить", "refresh-tasks") +
           "</div>" +
           switchPlatforms() +
-          (platform !== "telegram"
+          (!mixed && platform !== "telegram"
             ? socialFeed()
             : (state.subscriptionPause > now()
                 ? "<article>Три ранние отписки за неделю. Новые задания на подписку доступны с " +
                   when(state.subscriptionPause) +
                   ". Можно выполнять другие задания.</article>"
                 : "") +
-              listing(tasks) +
+              listing(feedTasks) +
               activity());
         drawDeck();
         if (state.community?.blocked)
@@ -2195,7 +2205,14 @@
       '"><svg viewBox="0 0 24 24"><use href="#brand-' +
       n +
       '"/></svg></span>';
-    const platforms = ["telegram", "instagram", "tiktok", "youtube", "threads"];
+    const platforms = [
+      "all",
+      "telegram",
+      "instagram",
+      "tiktok",
+      "youtube",
+      "threads",
+    ];
     const socialActions = {
       like: "Лайк",
       comment: "Комментарий",
@@ -2219,7 +2236,7 @@
         "https://www.youtube.com/@user",
       ],
     };
-    let platform = "telegram",
+    let platform = "all",
       intent = "all";
     function switchPlatforms() {
       return (
@@ -2232,7 +2249,9 @@
               '" aria-pressed="' +
               (platform === n) +
               '">' +
-              netMark(n) +
+              (n === "all"
+                ? '<span class="mark all" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg></span>'
+                : netMark(n)) +
               networks[n] +
               "</button>",
           )
@@ -2292,6 +2311,35 @@
         )
       );
     }
+    function socialDetails(s) {
+      return (
+        '<small class="promoted">' +
+        socialActions[s.kind] +
+        (s.own ? " · Ваша ссылка" : "") +
+        "</small><br><b>" +
+        esc(s.title) +
+        "</b><p>" +
+        esc(s.url) +
+        "</p>" +
+        (s.boostedUntil > now()
+          ? '<p class="promoted">↑ Поднято до ' + when(s.boostedUntil) + "</p>"
+          : s.own && s.qty
+            ? btn("promoteSocial:" + s.id, "Поднять на сутки · 10 Б", "soft")
+            : "") +
+        socialControls(s) +
+        btn(
+          (s.own ? "removeShare:" : "reportShare:") + s.id,
+          s.own
+            ? s.status === "review"
+              ? "Отменить и вернуть 10 Б"
+              : s.qty
+                ? "Остановить и вернуть " + amount((s.qty - s.paid) * s.price)
+                : "Снять с показа"
+            : "Пожаловаться",
+          "report",
+        )
+      );
+    }
     function socialFeed() {
       const rows = state.shares.filter(
         (s) => s.net === platform && (intent === "all" || s.kind === intent),
@@ -2313,31 +2361,7 @@
         "</div><p>Откройте ссылку, выполните действие и вернитесь для подтверждения. За одно действие награда выдаётся один раз.</p>" +
         btn("addShare", "＋ Создать задание") +
         (rows
-          .map(
-            (s) =>
-              '<article><small class="promoted">' +
-              socialActions[s.kind] +
-              (s.own ? " · Ваша ссылка" : "") +
-              "</small><br><b>" +
-              esc(s.title) +
-              "</b><p>" +
-              esc(s.url) +
-              "</p>" +
-              socialControls(s) +
-              btn(
-                (s.own ? "removeShare:" : "reportShare:") + s.id,
-                s.own
-                  ? s.status === "review"
-                    ? "Отменить и вернуть 10 Б"
-                    : s.qty
-                      ? "Остановить и вернуть " +
-                        amount((s.qty - s.paid) * s.price)
-                      : "Снять с показа"
-                  : "Пожаловаться",
-                "report",
-              ) +
-              "</article>",
-          )
+          .map((s) => "<article>" + socialDetails(s) + "</article>")
           .join("") ||
           "<article>Пока нет ссылок по выбранным условиям.</article>")
       );
@@ -2548,12 +2572,61 @@
       );
     }
 
+    function mixedFeed(tasks, shares) {
+      const priority = (t) =>
+        t.net && t.boostedUntil > now()
+          ? 2
+          : { 100: 4, 300: 3, 10: 2, 1: 2 }[t.boosted] || 0;
+      return [
+        ...tasks,
+        ...shares.filter((s) => s.status === "open" && !s.earned),
+      ].sort(
+        (a, b) =>
+          priority(b) - priority(a) ||
+          (b.created || 0) - (a.created || 0) ||
+          b.id - a.id,
+      );
+    }
+    function socialItem(s) {
+      return (
+        '<button class="item" data-act="socialItem:' +
+        s.id +
+        '">' +
+        netMark(s.net) +
+        '<span class="grow">' +
+        (s.boostedUntil > now()
+          ? '<small class="promoted">↑ Продвигается</small>'
+          : "") +
+        (s.own ? '<small class="promoted">Ваше задание</small>' : "") +
+        "<b>" +
+        esc(s.title) +
+        "</b><small>" +
+        networks[s.net] +
+        " · " +
+        socialActions[s.kind] +
+        "</small>" +
+        (s.qty
+          ? "<small>" +
+            s.paid +
+            " / " +
+            s.qty +
+            " · Осталось " +
+            (s.qty - s.paid) +
+            "</small>"
+          : "") +
+        '</span><span class="badge">' +
+        (s.own ? "Управлять" : s.qty ? "+" + amount(s.price) : "Без награды") +
+        '</span><span aria-hidden="true">›</span></button>'
+      );
+    }
     function listing(tasks) {
       tasks = tasks.filter(
         (t) =>
-          (kindFilter === "all" || (t.kind || "sub") === kindFilter) &&
+          (kindFilter === "all" ||
+            (t.kind === "subscribe" ? "sub" : t.kind || "sub") ===
+              kindFilter) &&
           (!category || t.topic === category) &&
-          t.price >= rewardFilter,
+          (t.price || 0) >= rewardFilter,
       );
       const rows = state.reports || [];
       const ready = rows.filter(readyForCheck).length;
@@ -2580,7 +2653,14 @@
       if (completed)
         return (
           tabs +
-          (cards + reports() ||
+          (cards +
+            reports() +
+            (platform === "all"
+              ? state.shares
+                  .filter((s) => s.earned && !s.own)
+                  .map((s) => "<article>" + socialDetails(s) + "</article>")
+                  .join("")
+              : "") ||
             "<article>Здесь появятся выполненные задания и время повторной проверки.</article>")
         );
       return (
@@ -2590,49 +2670,52 @@
         (tasks.length
           ? '<article class="feed">' +
             tasks
-              .map(
-                (t) =>
-                  (t.own
-                    ? '<button class="item" disabled>'
-                    : '<button data-view="' +
-                      t.id +
-                      '" class="item ' +
-                      ([25, 300].includes(t.boosted) ? "tint" : "") +
-                      '" data-act="task:' +
-                      t.id +
-                      '">') +
-                  netMark("telegram") +
-                  '<span class="grow">' +
-                  (t.own ? '<span class="badge">Ваше задание</span>' : "") +
-                  (t.boosted
-                    ? '<small class="promoted">' +
-                      ({
-                        100: "Закреплено",
-                        300: "Рекомендуем",
-                        25: "Выделено",
-                      }[t.boosted] || "↑ Продвигается") +
-                      "</small>"
-                    : "") +
-                  "<b>" +
-                  esc(t.title) +
-                  "</b><small>" +
-                  (t.id === 0 ? "Стартовые баллы · " : "") +
-                  names[t.kind || "sub"] +
-                  (t.topic ? " · " + topics[t.topic] : "") +
-                  (t.days > 1 ? " · " + t.days + " дн." : "") +
-                  (t.own
-                    ? "</small><small>За своё задание баллы не начисляются</small></span></button>"
-                    : (t.started && t.id ? " · Продолжить" : "") +
-                      '</small></span><span class="badge">+' +
-                      amount(t.price) +
-                      '</span><span aria-hidden="true">›</span></button>'),
+              .map((t) =>
+                t.net
+                  ? socialItem(t)
+                  : (t.own
+                      ? '<button class="item" disabled>'
+                      : '<button data-view="' +
+                        t.id +
+                        '" class="item ' +
+                        ([25, 300].includes(t.boosted) ? "tint" : "") +
+                        '" data-act="task:' +
+                        t.id +
+                        '">') +
+                    netMark("telegram") +
+                    '<span class="grow">' +
+                    (t.own ? '<span class="badge">Ваше задание</span>' : "") +
+                    (t.boosted
+                      ? '<small class="promoted">' +
+                        ({
+                          100: "Закреплено",
+                          300: "Рекомендуем",
+                          25: "Выделено",
+                        }[t.boosted] || "↑ Продвигается") +
+                        "</small>"
+                      : "") +
+                    "<b>" +
+                    esc(t.title) +
+                    "</b><small>" +
+                    (t.id === 0 ? "Стартовые баллы · " : "") +
+                    names[t.kind || "sub"] +
+                    (t.topic ? " · " + topics[t.topic] : "") +
+                    (t.days > 1 ? " · " + t.days + " дн." : "") +
+                    (t.own
+                      ? "</small><small>За своё задание баллы не начисляются</small></span></button>"
+                      : (t.started && t.id ? " · Продолжить" : "") +
+                        '</small></span><span class="badge">+' +
+                        amount(t.price) +
+                        '</span><span aria-hidden="true">›</span></button>'),
               )
               .join("") +
             "</article>"
           : cards
             ? ""
             : "<article>Нет заданий по выбранным условиям. Проверьте интересы и фильтры.</article>") +
-        btn("channels", "Продвигать свой канал")
+        (platform === "all"
+          ? btn("choosePlatform", "＋ Создать задание")
+          : btn("channels", "Продвигать свой канал"))
       );
     }
     function reports() {
@@ -2755,7 +2838,57 @@
     async function perform(a, form) {
       const [key, value] = a.split(":"),
         id = Number(value);
+      if (key === "promoteSocial") {
+        const s = state.shares.find((s) => s.id === id);
+        return show(
+          "Поднять задание за 10 Б?",
+          "<p>" +
+            networks[s.net] +
+            " · " +
+            esc(s.title) +
+            "</p><p>Задание будет выше обычных в общей ленте и на своей площадке до 24 часов или до завершения задания. Плата за подъём не возвращается.</p>" +
+            btn("paySocial:" + id, "Поднять за 10 Б") +
+            btn("close", "Отмена", "soft"),
+        );
+      }
+      if (key === "paySocial") {
+        await api("share", {
+          op: "boost",
+          id,
+          cost: 10,
+          nonce: crypto.randomUUID(),
+        });
+        modal.close();
+        return;
+      }
+      if (key === "socialItem") {
+        const s = state.shares.find((s) => s.id === id);
+        return show(networks[s.net], socialDetails(s));
+      }
+      if (key === "choosePlatform")
+        return show(
+          "Выберите площадку",
+          platforms
+            .slice(1)
+            .map((n) =>
+              btn(
+                n === "telegram" ? "channels" : "compose:" + n,
+                networks[n],
+                "soft",
+              ),
+            )
+            .join(""),
+        );
+      if (key === "compose") {
+        platform = value;
+        intent = "all";
+        render();
+        return shareForm();
+      }
       if (key === "platform") {
+        category = 0;
+        kindFilter = "all";
+        rewardFilter = 0;
         platform = value;
         intent = "all";
         completed = false;
@@ -2806,11 +2939,18 @@
         }
         return tg.openLink(s.url);
       }
-      if (key === "removeShare") return api("share", { op: "remove", id });
+      if (key === "removeShare") {
+        await api("share", { op: "remove", id });
+        modal.close();
+        return;
+      }
       if (key === "reportShare") {
         await perform("support");
         $("#body textarea").value =
-          networks[platform] + " · ссылка №" + id + ". ";
+          networks[state.shares.find((s) => s.id === id).net] +
+          " · ссылка №" +
+          id +
+          ". ";
         return;
       }
       if (key === "allowShare" || key === "denyShare") {
@@ -2826,7 +2966,7 @@
       }
 
       if (key === "earn") {
-        platform = "telegram";
+        platform = "all";
         category = 0;
         kindFilter = "all";
         rewardFilter = 0;
@@ -3175,7 +3315,7 @@
         );
       }
       if (key === "available" || key === "completed") {
-        platform = "telegram";
+        if (platform !== "all") platform = "telegram";
         completed = key === "completed";
         modal.close();
         page = "tasks";
@@ -3419,6 +3559,7 @@
                   networks[x.net] +
                   " · " +
                   esc(x.title) +
+                  (x.status === "boost" ? " · Подъём" : "") +
                   (x.status === "earned" ? " · +" : " · −") +
                   amount(Math.abs(x.cost)) +
                   (x.status === "review" ? " в резерве" : "") +
@@ -3682,7 +3823,7 @@
     setInterval(() => {
       if (
         page === "tasks" &&
-        platform === "telegram" &&
+        (platform === "all" || platform === "telegram") &&
         completed &&
         state &&
         !modal.open &&

@@ -149,6 +149,8 @@ CREATE TABLE IF NOT EXISTS shares(id INTEGER PRIMARY KEY, owner INTEGER, net TEX
 CREATE TABLE IF NOT EXISTS shareFees(share INTEGER PRIMARY KEY,owner INTEGER,nonce TEXT,cost INTEGER,UNIQUE(owner,nonce));
 UPDATE shares SET status='cancel' WHERE status IN ('review','open') AND NOT EXISTS(SELECT 1 FROM shareFees WHERE share=shares.id);
 CREATE INDEX IF NOT EXISTS share_owner ON shares(owner,created);
+CREATE TABLE IF NOT EXISTS socialBoosts(share INTEGER,owner INTEGER,cost INTEGER,expires INTEGER,nonce TEXT,PRIMARY KEY(owner,nonce));
+CREATE INDEX IF NOT EXISTS social_boost_expiry ON socialBoosts(share,expires);
 CREATE TABLE IF NOT EXISTS socialBudget(share INTEGER PRIMARY KEY,target TEXT,price INTEGER,qty INTEGER,paid INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS socialPaid(worker INTEGER,target TEXT,share INTEGER,price INTEGER,stamp INTEGER,PRIMARY KEY(worker,target));
 CREATE TABLE IF NOT EXISTS socialClicks(share INTEGER,worker INTEGER,token TEXT UNIQUE,until INTEGER,opened INTEGER,PRIMARY KEY(share,worker));
@@ -197,7 +199,8 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   }
   function charges(u) {
     return all(
-      "SELECT s.id,s.net,s.status,s.title,f.cost FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL) UNION ALL SELECT s.id,s.net,'earned',s.title,-p.price FROM socialPaid p JOIN shares s ON s.id=p.share WHERE p.worker=? ORDER BY 1 DESC",
+      "SELECT s.id,s.net,s.status,s.title,f.cost FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL) UNION ALL SELECT s.id,s.net,'earned',s.title,-p.price FROM socialPaid p JOIN shares s ON s.id=p.share WHERE p.worker=? UNION ALL SELECT s.id,s.net,'boost',s.title,b.cost FROM socialBoosts b JOIN shares s ON s.id=b.share WHERE b.owner=? ORDER BY 1 DESC",
+      u,
       u,
       u,
     );
@@ -211,6 +214,8 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
         "SELECT coalesce(sum(price),0) n FROM responses r JOIN briefs b ON b.id=r.job WHERE r.worker=? AND r.status='paid'",
         u,
       ).n -
+      one("SELECT coalesce(sum(cost),0) n FROM socialBoosts WHERE owner=?", u)
+        .n -
       one(
         "SELECT coalesce(sum(cost),0) n FROM shareFees f JOIN shares s ON s.id=f.share WHERE f.owner=? AND (s.status='review' OR s.expires IS NOT NULL)",
         u,
@@ -487,6 +492,51 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
     return share(u, d);
   }
   function share(u, d) {
+    if (d.op === "boost") {
+      check(
+        d.cost === 10 &&
+          typeof d.nonce === "string" &&
+          /^[a-z0-9-]{8,64}$/i.test(d.nonce),
+        "Проверьте цену подъёма.",
+      );
+      transaction(() => {
+        if (
+          one(
+            "SELECT 1 FROM socialBoosts WHERE owner=? AND nonce=?",
+            u,
+            d.nonce,
+          )
+        )
+          return;
+        const now = Date.now();
+        check(
+          one(
+            "SELECT 1 FROM shares s JOIN socialBudget b ON b.share=s.id WHERE s.id=? AND s.owner=? AND s.status='open' AND s.expires>? AND b.paid<b.qty",
+            d.id,
+            u,
+            now,
+          ),
+          "Задание недоступно.",
+        );
+        check(
+          !one(
+            "SELECT 1 FROM socialBoosts WHERE share=? AND expires>?",
+            d.id,
+            now,
+          ),
+          "Задание уже поднято.",
+        );
+        check(balance(u) >= 10, "Для подъёма нужно 10 Б.");
+        run(
+          "INSERT INTO socialBoosts VALUES(?,?,10,?,?)",
+          d.id,
+          u,
+          now + 24 * hour,
+          d.nonce,
+        );
+      });
+      return;
+    }
     if (d.op === "visit" || d.op === "confirm") return interact(u, d);
     if (d.op === "remove") {
       check(
@@ -604,13 +654,15 @@ CREATE TABLE IF NOT EXISTS authors(handle TEXT PRIMARY KEY,worker INTEGER UNIQUE
   }
   function feed(u) {
     return all(
-      `SELECT s.id,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own,b.qty,b.price,b.paid,
+      `SELECT s.id,s.created,s.net,s.kind,s.url,s.title,s.status,s.expires,s.owner=? own,b.qty,b.price,b.paid,
+      (SELECT max(expires) FROM socialBoosts WHERE share=s.id AND expires>?) boostedUntil,
       w.worker IS NOT NULL earned,
       CASE WHEN s.owner=? THEN (SELECT count(*) FROM socialClicks WHERE share=s.id AND opened IS NOT NULL) END clicks
       FROM shares s JOIN people p ON p.user=s.owner LEFT JOIN socialBudget b ON b.share=s.id LEFT JOIN socialPaid w ON w.worker=? AND w.target=b.target
       WHERE p.blocked IS NULL AND ((s.owner=? AND s.status='review') OR (s.status='open' AND s.expires>?) OR (s.status='done' AND w.share=s.id AND w.stamp>?))
-      ORDER BY own DESC,earned,s.id DESC`,
+      ORDER BY earned,boostedUntil DESC,own DESC,s.id DESC`,
       u,
+      Date.now(),
       u,
       u,
       u,

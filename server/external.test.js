@@ -356,3 +356,33 @@ test("social rewards require a redirect, are unique and funded by the author", (
   assert.equal(a.delta(3), 8);
   assert.equal(a.delta(4), 0);
 });
+test("paid social boost is owner-only, charged once and expires in 24 hours", (t) => {
+  const a = setup(t, 30);
+  let time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  a.db.exec("INSERT INTO people VALUES(1,NULL,NULL),(2,NULL,NULL)");
+  for (const id of [1, 2])
+    a.share(1, {
+      op: "add",
+      net: "instagram",
+      kind: "like",
+      qty: 5,
+      cost: 10,
+      url: "https://instagram.com/p/ABCDEF" + id,
+      nonce: "create-00" + id,
+    });
+  const d = { op: "boost", id: 1, cost: 10, nonce: "boost-0001" };
+  assert.throws(() => a.share(2, d));
+  assert.throws(() => a.share(1, { ...d, cost: 0 }));
+  a.share(1, d);
+  a.share(1, d);
+  assert.throws(() => a.share(1, { ...d, nonce: "boost-0002" }));
+  assert.equal(a.delta(1), -30);
+  assert.equal(a.charges(1).filter((c) => c.status === "boost").length, 1);
+  assert.equal(a.feed(2)[0].id, 1);
+  time += 86400000;
+  assert.equal(a.feed(2)[0].id, 2);
+  assert.throws(() => a.share(1, { ...d, nonce: "boost-0003" }));
+  a.share(1, { op: "remove", id: 1 });
+  assert.equal(a.delta(1), -20);
+});
