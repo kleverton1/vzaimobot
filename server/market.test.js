@@ -19,7 +19,7 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   const request = fetch;
   const mail = [];
   const joined = new Set();
-  let subscribed = false;
+  let foundersChecks = 0;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     if (url.endsWith("getChatAdministrators"))
       return {
@@ -30,13 +30,15 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
       };
     if (url.endsWith("sendMessage")) mail.push(JSON.parse(opts.body));
     const { chat_id, user_id } = JSON.parse(opts.body);
-    if (chat_id === "@vzainosti" && user_id !== 99)
+    if (chat_id === "@vzainosti") {
+      foundersChecks++;
       return {
         json: async () => ({
           ok: true,
-          result: { status: subscribed ? "member" : "left" },
+          result: { status: "left" },
         }),
       };
+    }
     const result = url.endsWith("getMe")
       ? { id: 99 }
       : url.endsWith("getChat")
@@ -113,9 +115,9 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
     });
   }
   for (const path of ["publish", "extend", "vip", "share"]) {
-    assert.equal((await call(1, path, { op: "add" })).subscription, true);
+    assert.ok(!(await call(1, path, { op: "add" })).subscription);
   }
-  subscribed = true;
+  assert.equal(foundersChecks, 0);
   const visits = await Promise.all([call(91, "state"), call(91, "state")]);
   assert.equal(visits.filter((v) => v.firstVisit).length, 1);
   assert.equal((await call(91, "state")).firstVisit, false);
@@ -454,4 +456,5 @@ test("channel ownership, budget, transfer, refund and last slot", async (t) => {
   });
   assert.equal((await call(5, "admin")).queue[0].status, "blocked");
   assert.ok((await call(1, "channels", channel)).message);
+  assert.equal(foundersChecks, 0);
 });

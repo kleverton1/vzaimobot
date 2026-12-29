@@ -89,6 +89,8 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
   assert.match(sent.at(-1).text, /номер платежа/);
   await setupIntro();
   assert.ok(descriptions.get("ru").length <= 512);
+  assert.doesNotMatch(descriptions.get("ru"), /vzainosti/);
+  assert.doesNotMatch(photos[0].caption, /vzainosti/);
   assert.match(descriptions.get(undefined), /Добро пожаловать/);
   descriptions.set("ru", "custom");
   await setupIntro();

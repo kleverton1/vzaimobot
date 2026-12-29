@@ -140,6 +140,10 @@ const admin = (m) => ["creator", "administrator"].includes(m.status);
 const joined = (m) => admin(m) || m.status === "member" || m.is_member === true;
 let me, seed;
 const founders = "@vzainosti";
+const requireFounders = process.env.REQUIRE_FOUNDERS_SUBSCRIPTION === "true";
+const foundersNotice = requireFounders
+  ? ["Чтобы разместить задание, подпишитесь на @vzainosti."]
+  : [];
 async function canPublish(user) {
   try {
     me ??= await telegram("getMe");
@@ -730,12 +734,15 @@ export async function setupIntro() {
     "💜 Добро пожаловать во «Взаимности»!",
     "Продвигайте свой канал или публикацию за баллы. Выполняйте задания других авторов, копите баллы и тратьте их на свои задания.",
     "Доступны Telegram, Instagram, Threads, TikTok и YouTube.",
-    "Чтобы разместить задание, подпишитесь на @vzainosti.",
+    ...foundersNotice,
     "Нажмите «Начать», чтобы открыть список заданий.",
   ].join("\n\n");
   for (const language_code of ["", "ru"]) {
-    const key = "intro-v1-" + bot.id + "-" + language_code;
-    if (one("SELECT 1 FROM settings WHERE key=?", key)) continue;
+    const key = "intro-v2-" + bot.id + "-" + language_code;
+    if (
+      one("SELECT value FROM settings WHERE key=?", key)?.value === description
+    )
+      continue;
     const params = language_code ? { language_code } : {};
     const current = await telegram("getMyDescription", params);
     if (current.description !== description) {
@@ -743,7 +750,7 @@ export async function setupIntro() {
       const saved = await telegram("getMyDescription", params);
       if (saved.description !== description) throw Error("Intro not confirmed");
     }
-    run("INSERT OR IGNORE INTO settings VALUES(?,?)", key, current.description);
+    run("INSERT OR REPLACE INTO settings VALUES(?,?)", key, description);
   }
   introReady = true;
 }
@@ -840,7 +847,7 @@ async function receive(m) {
       "💜 Добро пожаловать во «Взаимности»!",
       "Здесь авторы помогают друг другу продвигать каналы и публикации.",
       "1. Выберите площадку и задание.\n2. Выполните его и подтвердите в боте, чтобы получить баллы.\n3. Потратьте баллы на своё задание.",
-      "Для размещения своего задания подпишитесь на наш канал @vzainosti.",
+      ...foundersNotice,
     ].join("\n\n");
     try {
       return await telegram("sendPhoto", {
@@ -997,8 +1004,9 @@ async function action(path, user, data) {
     social.guard(user);
   if (!["/state", "/admin"].includes(path)) throttle(user, path);
   if (
-    ["/publish", "/vip", "/extend"].includes(path) ||
-    (path === "/share" && data.op === "add")
+    requireFounders &&
+    (["/publish", "/vip", "/extend"].includes(path) ||
+      (path === "/share" && data.op === "add"))
   ) {
     if (!(await canPublish(user)))
       throw Object.assign(
@@ -1462,10 +1470,11 @@ if (!demo && PORT !== "0")
     .then((chat) => {
       seed = chat;
       console.log("Starter channel public:", Boolean(chat.username));
-      telegram("getMe")
-        .then((bot) => member(founders, bot.id))
-        .then((m) => console.log("Founders channel admin:", admin(m)))
-        .catch(() => console.warn("Founders channel unavailable"));
+      if (requireFounders)
+        telegram("getMe")
+          .then((bot) => member(founders, bot.id))
+          .then((m) => console.log("Founders channel admin:", admin(m)))
+          .catch(() => console.warn("Founders channel unavailable"));
     })
     .catch((e) => console.warn("Starter channel unavailable", e.code));
 
