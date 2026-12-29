@@ -1064,6 +1064,346 @@
       flex: auto;
       border: 1px solid #e6e5f1;
     }
+    @font-face {
+      font-family: Nunito;
+      src: url(/tour/winter/latin.woff2) format("woff2");
+      font-weight: 200 1000;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Nunito;
+      src: url(/tour/winter/cyrillic.woff2) format("woff2");
+      font-weight: 200 1000;
+      font-display: swap;
+      unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+    }
+    body {
+      font-family: Nunito, system-ui, sans-serif;
+      color: #14264f;
+      background: #edf5ff;
+    }
+    body:before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      background:
+        radial-gradient(circle, #fff 1px, transparent 2px) 0 0/47px 59px,
+        radial-gradient(circle, #fff 1.5px, transparent 2px) 17px 7px/85px 79px,
+        linear-gradient(155deg, #bdedff, #e6f4ff 35%, #e0e5ff 75%, #cde9ff);
+    }
+    main {
+      padding-inline: clamp(10px, 3.55vw, 16px);
+      padding-top: max(8px, env(safe-area-inset-top));
+    }
+    header {
+      margin-bottom: 8px;
+      font-size: clamp(17px, 5.2vw, 22px);
+      font-weight: 1000;
+    }
+    header .avatar {
+      background: linear-gradient(145deg, #5199ff, #573ae9);
+      box-shadow: 0 3px #3535b4;
+    }
+    #cash {
+      background: #fff;
+      box-shadow: 0 2px #a9c7ec;
+      padding-left: 7px;
+    }
+    #money {
+      font-weight: 950;
+      gap: 4px;
+      color: #243467;
+    }
+    #money:before {
+      content: "★";
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      width: 19px;
+      height: 19px;
+      color: #fff9cb;
+      text-shadow: 0 1px #e67300;
+      border-radius: 50%;
+      background: linear-gradient(#ffda42, #ff960d);
+      box-shadow:
+        0 2px #c36905,
+        inset 0 0 0 2px #ffcd36;
+    }
+    #cash button:last-child {
+      background: #485ee6;
+      font-weight: 900;
+    }
+    #notices,
+    #help {
+      color: #364e85;
+    }
+    #deck {
+      margin-bottom: 9px;
+    }
+    #deck .vip {
+      box-shadow:
+        0 4px #343b97,
+        0 8px 17px #14439729;
+    }
+    .vip.polar {
+      min-height: 155px;
+      padding: 14px 15px;
+      gap: 7px;
+      background:
+        radial-gradient(ellipse at 86% 37%, #40e1e9 0%, transparent 42%),
+        linear-gradient(125deg, #282374, #4535c6 44%, #2297e2);
+      border: 1px solid #ffffffac;
+    }
+    .polar.vip:before {
+      background: url(/tour/winter/polar.svg) right bottom/contain no-repeat;
+      inset: auto -1px -1px auto;
+      width: 48%;
+      height: 100%;
+      border: 0;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    .polar.vip:after {
+      display: none;
+    }
+    .flurry {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: -2;
+      background:
+        radial-gradient(circle, #fffe 1px, transparent 1.8px) 10px 0/55px 69px,
+        radial-gradient(circle, #ffffffa6 1.3px, transparent 2px) 0 0/74px 69px;
+      mask-image: linear-gradient(90deg, #0002, #000);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .flurry {
+        animation: snowfall 9s linear infinite;
+      }
+      @keyframes snowfall {
+        to {
+          background-position:
+            10px 69px,
+            0 138px;
+        }
+      }
+    }
+    .polar.vip .kicker {
+      letter-spacing: 0.5px;
+      color: #ffe995;
+      font-weight: 950;
+      font-size: 11px;
+    }
+    .polar.vip .copy {
+      width: 57%;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .polar.vip .copy b {
+      font-weight: 950;
+      font-size: clamp(16px, 5vw, 22px);
+      letter-spacing: -0.4px;
+    }
+    .polar.vip .copy div {
+      color: #e5f6ff;
+    }
+    .polar.vip button {
+      background: linear-gradient(#fff199, #ffc34b);
+      color: #542b06;
+      box-shadow:
+        0 3px #e59224,
+        inset 0 2px #fffada;
+      font-weight: 950;
+      font-size: clamp(11px, 3.3vw, 14px);
+      padding: 7px 10px;
+      min-height: 32px;
+    }
+    .quest {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 46px;
+      padding: 6px 12px;
+      color: #293d77;
+      background: #fbfeffed;
+      border: 1px solid white;
+      box-shadow: 0 2px #b3ceec;
+      border-radius: 16px;
+      font-weight: 900;
+      font-size: 13px;
+    }
+    .quest b {
+      color: #5345ce;
+      white-space: nowrap;
+    }
+    .crystals {
+      display: flex;
+      gap: 3px;
+    }
+    .crystals svg {
+      color: #90abd3;
+      width: 19px;
+      height: 21px;
+    }
+    .crystals .filled {
+      color: #087dcd;
+      filter: drop-shadow(0 1px 2px #6aefff);
+    }
+    .task-heading {
+      margin: 8px 0 3px;
+    }
+    h1 {
+      font-weight: 1000;
+      letter-spacing: -0.7px;
+    }
+    h1 small {
+      background: #fff;
+      color: #5345ce;
+      font-weight: 850;
+    }
+    .refresh-tasks {
+      font-weight: 850;
+    }
+    .platforms {
+      margin: 0 0 12px;
+    }
+    .platforms button,
+    article,
+    details,
+    .filters select,
+    #category {
+      border: 1px solid #f9fdff;
+      box-shadow:
+        0 2px #bcd0ed,
+        0 5px 10px #17336a08;
+    }
+    .platforms button {
+      padding: 6px 0;
+      gap: 4px;
+      font-weight: 850;
+    }
+    .platforms button[aria-pressed="true"],
+    .intents button[aria-pressed="true"] {
+      background: linear-gradient(#637cfc, #5243e7);
+      color: white;
+      border-color: #857dff;
+      box-shadow: 0 3px #3929ab;
+    }
+    .platforms .mark.all {
+      background: transparent;
+    }
+    .switcher {
+      background: #c9dbf8;
+      margin-bottom: 9px;
+    }
+    .switcher button {
+      min-height: 35px;
+      font-weight: 850;
+    }
+    .switcher [aria-pressed="true"] {
+      color: #4436cf;
+    }
+    #category,
+    .filters select {
+      font-weight: 700;
+      padding-block: 7px;
+      min-height: 39px;
+      margin-bottom: 9px;
+    }
+    .primary {
+      background: linear-gradient(#7364ff, #5042ed);
+      box-shadow:
+        inset 0 2px #a8a6ff,
+        0 4px #3625b5,
+        0 7px 12px #4c35d826;
+      font-weight: 900;
+    }
+    .primary:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px #3625b5;
+    }
+    #category + .primary {
+      margin: 4px 0 15px;
+    }
+    .feed {
+      background: transparent;
+      box-shadow: none;
+      padding: 0;
+      border: 0;
+    }
+    .feed .item {
+      background: white;
+      border-radius: 18px;
+      border: 1px solid #fff;
+      box-shadow: 0 3px #bdd2ef;
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+    .feed .item.tint {
+      background: #f4edff;
+      border-color: #b3a5ff;
+    }
+    .item b {
+      font-size: 16px;
+      font-weight: 900;
+    }
+    .item small {
+      color: #526389;
+      font-weight: 650;
+    }
+    .item .promoted {
+      color: #5444d7;
+      font-weight: 900;
+    }
+    .item .badge {
+      color: #82410a;
+      background: #fff0bc;
+      box-shadow: 0 2px #ffda7c;
+      font-weight: 950;
+    }
+    nav {
+      background: #fffffff5;
+      box-shadow: 0 -4px 20px #2545a316;
+      border-radius: 20px 20px 0 0;
+      z-index: 5;
+    }
+    nav button {
+      font-weight: 850;
+    }
+    nav [aria-current="page"] {
+      background: #e7edff;
+      color: #4a3ee2;
+    }
+    .welcome-points {
+      background:
+        url(/tour/winter/polar.svg) right bottom/auto 95% no-repeat,
+        linear-gradient(135deg, #242585, #6051f0 54%, #42d1f6);
+      padding: 26px 36% 26px 0;
+      font-size: 32px;
+      white-space: nowrap;
+    }
+    @media (max-width: 355px) {
+      .quest {
+        padding-inline: 8px;
+        font-size: 12px;
+      }
+      .crystals svg {
+        width: 15px;
+      }
+      .polar.vip {
+        padding-inline: 11px;
+      }
+      .polar.vip .copy b {
+        font-size: 15px;
+      }
+      .feed .item {
+        padding-inline: 8px;
+      }
+    }
   </style>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <!-- Simple Icons 14.15.0 · CC0 -->
@@ -1390,6 +1730,17 @@
       300: "Рекомендация на сутки",
     };
     let category = 0;
+    function winterQuest(detail = false) {
+      const today = state.growth.progress.today;
+      const goal = today < 5 ? 5 : 10;
+      const count = Math.min(5, today - goal + 5);
+      const crystals = Array.from(
+        { length: 5 },
+        (_, i) =>
+          `<svg aria-hidden="true" class="${i < count ? "filled" : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${[0, 60, 120].map((a) => `<path transform="rotate(${a} 12 12)" d="M12 1v22M9 3l3 3 3-3M9 21l3-3 3 3"/>`).join("")}</svg>`,
+      ).join("");
+      return `<${detail ? "div" : 'button data-act="winterQuest"'} class="quest"><span>Цель дня</span><span class="crystals">${crystals}</span><b>${Math.min(today, goal)} / ${goal} · ${today >= 10 ? "Готово" : "Этап " + goal / 5}${detail ? "" : " ›"}</b></${detail ? "div" : "button"}>`;
+    }
     function activity() {
       const { stats: s, progress: p } = state.growth;
       return (
@@ -1779,29 +2130,29 @@
       paused = false,
       swipe = null;
     function bannerCard(b, preview = false) {
+      if (!b)
+        return `<div class="vip polar"><span class="flurry"></span>
+        <div class="kicker">✦ VIP · 5 МЕСТ</div>
+        <div class="copy"><b>Ваш канал здесь</b><div>24 часа на главной<br>До 100 действий по 10 Б</div></div>
+        ${btn("vip", "Разместить за 1 000 Б", "vipAction")}</div>`;
       const available =
-        b && (preview || state.tasks.some((t) => t.id === b.id && !t.own));
-      const label = !b
-        ? "Разместить за 1 000 Б"
-        : b.own
-          ? "Ваше объявление"
-          : available
-            ? names[b.kind] + " · +" + amount(b.price ?? 10)
-            : "Смотреть канал";
-      const action = !b
-        ? "vip"
-        : b.own
-          ? "channels"
-          : available
-            ? "task:" + b.id
-            : "visit:" + b.id;
-      const art = b
-        ? '<img alt="" onerror="this.replaceWith(document.createTextNode(this.dataset.initial))" data-initial="' +
-          esc(Array.from(b.title)[0] || "★") +
-          '" src="/avatar/' +
-          encodeURIComponent(b.channel) +
-          '">'
-        : '<svg viewBox="0 0 40 40"><path fill="#fff7c0" d="M20 2 26 14 39 16 29 25 31 38 20 32 9 38 11 25 1 16 14 14Z"/></svg>';
+        preview || state.tasks.some((t) => t.id === b.id && !t.own);
+      const label = b.own
+        ? "Ваше объявление"
+        : available
+          ? names[b.kind] + " · +" + amount(b.price ?? 10)
+          : "Смотреть канал";
+      const action = b.own
+        ? "channels"
+        : available
+          ? "task:" + b.id
+          : "visit:" + b.id;
+      const art =
+        '<img alt="" onerror="this.replaceWith(document.createTextNode(this.dataset.initial))" data-initial="' +
+        esc(Array.from(b.title)[0] || "★") +
+        '" src="/avatar/' +
+        encodeURIComponent(b.channel) +
+        '">';
       return (
         '<div class="vip t' +
         (b?.theme || 0) +
@@ -2092,6 +2443,7 @@
           (mixed || platform === "telegram"
             ? '<div id="deck" aria-live="off"></div>'
             : "") +
+          winterQuest() +
           '<div class="row task-heading"><h1>Задания <small>' +
           (mixed || platform === "telegram"
             ? feedTasks.length
@@ -3392,6 +3744,18 @@
             "<p>Все подписчики канала. Сравнение с первым замером " +
             when(x.since) +
             ", включая органический рост.</p>",
+        );
+      }
+      if (key === "winterQuest") {
+        const p = state.growth.progress;
+        return show(
+          "Снежная миссия",
+          winterQuest(true) +
+            `<p>За каждое полностью оплаченное задание Telegram вы получаете снежинку. Стартовая подписка и другие соцсети не учитываются.</p>
+         <article><b>${p.today >= 5 ? "✓ " : ""}5 заданий · +3 Б</b><p>Первый этап</p><b>${p.today >= 10 ? "✓ " : ""}10 заданий · ещё +5 Б</b><p>Второй этап</p></article>
+         <p>Сегодня оплачено заданий: ${p.today}. Бонусы начисляются автоматически, пока есть баллы в общем фонде (200 Б в день). Новый день начинается в 00:00 UTC.</p>` +
+            btn("history", "История баллов", "soft") +
+            btn("close", "Понятно"),
         );
       }
       if (key === "leaders") {

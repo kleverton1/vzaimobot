@@ -1404,10 +1404,18 @@ export const server = createServer(async (req, res) => {
       await receive(update.message);
       return send({ ok: true });
     }
-    if (/^\/tour\/(?:[1-4]|welcome)\.png$/.test(path)) {
+    if (
+      /^\/tour\/(?:[1-4]\.png|welcome\.png|winter\/(?:polar\.svg|(?:latin|cyrillic)\.woff2))$/.test(
+        path,
+      )
+    ) {
       const bytes = readFileSync(new URL(".." + path, import.meta.url));
       res.writeHead(200, {
-        "Content-Type": "image/png",
+        "Content-Type": path.endsWith(".svg")
+          ? "image/svg+xml"
+          : path.endsWith(".woff2")
+            ? "font/woff2"
+            : "image/png",
         "Cache-Control": "public, max-age=86400",
       });
       return res.end(bytes);

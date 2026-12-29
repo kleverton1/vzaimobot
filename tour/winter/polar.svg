@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 204">
+ <defs>
+  <linearGradient id="fur" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset=".65" stop-color="#f8fcff"/><stop offset="1" stop-color="#a1dafa"/></linearGradient>
+  <radialGradient id="ink" cx=".35" cy=".2" r=".83"><stop stop-color="#5262a5"/><stop offset=".6" stop-color="#222958"/><stop offset="1" stop-color="#111338"/></radialGradient>
+  <linearGradient id="red" x1=".2" x2=".7" y2="1"><stop stop-color="#ff9881"/><stop offset=".34" stop-color="#ff404f"/><stop offset=".77" stop-color="#ce1849"/><stop offset="1" stop-color="#8b1348"/></linearGradient>
+  <linearGradient id="gold" x2=".2" y2="1"><stop stop-color="#fffdaf"/><stop offset=".4" stop-color="#ffcf32"/><stop offset="1" stop-color="#f47a18"/></linearGradient>
+  <linearGradient id="box" x2="1" y2="1"><stop stop-color="#66fff5"/><stop offset=".52" stop-color="#16cfc7"/><stop offset="1" stop-color="#0077aa"/></linearGradient>
+  <g id="tree"><path fill="#18509a" d="M0 0L-18 37h7l-17 26h11l-20 35h74L17 63h11L11 37h7Z"/><path fill="#93dfff" d="M0 0L-18 36l8-2 4 4 8-7 12 5-6-12 5 1Z M-12 41L-28 63l12-3 6 4 9-9 12 5 5-3 11 6-14-23-9 4-6-4-4 5Z M-22 71L-37 98l15-8 9 2 14-9 8 8 9-4 19 10-17-26-10 2-9-5-7 6Z"/><g fill="#fff49d"><circle cy="17" r="2"/><circle cx="-11" cy="50" r="3"/><circle cx="7" cy="64" r="3"/><circle cx="-16" cy="83" r="3"/></g></g>
+  <path id="spark" fill="#fff9cd" d="M0-10Q1-1 8 0Q1 1 0 10Q-1 1-8 0Q-1-1 0-10"/>
+  <g id="eye"><ellipse rx="7" ry="9.5" fill="#111237"/><circle cx="-2" cy="-3.5" r="2.8" fill="#fff"/><circle cx="3" cy="3" r="1.2" fill="#aaf4ff"/></g>
+ </defs>
+ <use href="#tree" transform="translate(193 39) scale(1.44)"/><use href="#tree" transform="translate(43 94) scale(.91)"/>
+ <use href="#spark" transform="translate(193 37) scale(1.2)"/><use href="#spark" transform="translate(47 53)"/><use href="#spark" transform="translate(18 90) scale(.56)"/>
+ <path d="M0 204Q48 165 114 175T220 151V204" fill="#9ce6ff"/>
+ <path d="M0 204Q50 172 145 185Q187 173 220 174V204" fill="url(#fur)"/>
+ <ellipse cx="123" cy="192" rx="74" ry="7" fill="#4a71c0" opacity=".34"/>
+ <path d="M138 130Q180 152 187 125Q194 113 199 126C207 154 173 173 143 165" fill="url(#ink)"/>
+ <ellipse cx="117" cy="158" rx="52" ry="40" fill="url(#ink)"/>
+ <ellipse cx="110" cy="161" rx="37" ry="34" fill="url(#fur)"/>
+ <ellipse cx="144" cy="189" rx="18" ry="8" fill="url(#gold)"/>
+ <g transform="rotate(8 117 100)">
+  <path d="M144 124q14 15 36 22l-5 18q-29-2-47-31" fill="url(#red)"/>
+  <path d="M165 142l-7 17m14-14-6 17" stroke="white" stroke-width="4"/>
+  <path d="M73 122Q113 143 157 119Q172 129 155 140Q105 159 72 139Q64 131 73 122" fill="url(#red)"/>
+  <path d="M88 130l-3 14m13-11-3 13m41-16 5 14" stroke="#fff5ec" stroke-width="6"/>
+  <path d="M58 91Q61 35 116 38Q171 37 176 89C185 151 47 153 58 91" fill="url(#ink)"/>
+  <path d="M111 82C88 58 65 78 66 103C68 142 163 143 165 100C165 78 137 59 111 82" fill="url(#fur)"/>
+  <use href="#eye" x="90" y="98"/><use href="#eye" x="133" y="98"/>
+  <g fill="#ff91a3" opacity=".75"><ellipse cx="79" cy="111" rx="8" ry="4"/><ellipse cx="147" cy="111" rx="8" ry="4"/></g>
+  <path fill="#dc5426" d="M100 108Q111 96 123 108Q111 127 100 108"/>
+  <path fill="url(#gold)" d="M99 107Q111 95 124 107Q112 115 99 107"/>
+  <path fill="url(#red)" d="M59 66C66 10 126 7 162 25Q181 32 183 55L157 49L171 68Z"/>
+  <path d="M77 47Q94 20 119 23" stroke="#ffb69e" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <path d="M59 54Q116 30 170 54C184 58 181 83 165 78Q113 56 62 79C47 83 43 60 59 54" fill="url(#fur)"/>
+  <circle cx="182" cy="51" r="15" fill="url(#fur)"/>
+  <use href="#spark" transform="translate(127 32) scale(.8)"/>
+ </g>
+ <g transform="rotate(-9 64 169)">
+  <path d="M61 153C13 140 46 118 61 153C71 118 102 140 61 153" fill="none" stroke="url(#gold)" stroke-width="7"/>
+  <rect x="34" y="154" width="60" height="42" rx="6" fill="url(#box)"/>
+  <rect x="29" y="150" width="70" height="15" rx="4" fill="url(#box)"/>
+  <path d="M35 165h59" stroke="#056b98" stroke-width="3" opacity=".5"/>
+  <rect x="56" y="150" width="13" height="46" fill="url(#gold)"/>
+  <use href="#spark" x="44" y="176"/>
+ </g>
+ <ellipse cx="98" cy="162" rx="10" ry="18" transform="rotate(45 98 162)" fill="url(#ink)"/>
+ <use href="#spark" x="171" y="174"/><use href="#spark" x="39" y="130"/>
+</svg>
