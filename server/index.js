@@ -704,6 +704,31 @@ let ready = false;
 db.exec(
   "CREATE TABLE IF NOT EXISTS selections(user INTEGER PRIMARY KEY, request INTEGER, expires INTEGER)",
 );
+let introReady = false;
+export async function setupIntro() {
+  const bot = await telegram("getMe");
+  if (bot.username !== "vzaimobot_dev_bot") return;
+  const description = [
+    "💜 Добро пожаловать во «Взаимности»!",
+    "Продвигайте свой канал или публикацию за баллы. Выполняйте задания других авторов, копите баллы и тратьте их на свои задания.",
+    "Доступны Telegram, Instagram, Threads, TikTok и YouTube.",
+    "Чтобы разместить задание, подпишитесь на @vzainosti.",
+    "Нажмите «Начать», чтобы открыть список заданий.",
+  ].join("\n\n");
+  for (const language_code of ["", "ru"]) {
+    const key = "intro-v1-" + bot.id + "-" + language_code;
+    if (one("SELECT 1 FROM settings WHERE key=?", key)) continue;
+    const params = language_code ? { language_code } : {};
+    const current = await telegram("getMyDescription", params);
+    if (current.description !== description) {
+      await telegram("setMyDescription", { ...params, description });
+      const saved = await telegram("getMyDescription", params);
+      if (saved.description !== description) throw Error("Intro not confirmed");
+    }
+    run("INSERT OR IGNORE INTO settings VALUES(?,?)", key, current.description);
+  }
+  introReady = true;
+}
 async function configure() {
   const url = appUrl + "telegram";
   const info = await telegram("getWebhookInfo");
@@ -1341,7 +1366,7 @@ export const server = createServer(async (req, res) => {
       });
       return res.end(bytes);
     }
-    if (path === "/health") return send({ ok: true });
+    if (path === "/health") return send({ ok: true, introReady });
     if (
       req.method !== "POST" ||
       ![
@@ -1432,6 +1457,12 @@ if (!demo && PORT !== "0") {
       processQueue().catch(() => console.warn("Channel verification deferred")),
     15000,
   ).unref();
+  setupIntro().catch(() => {
+    setTimeout(
+      () => setupIntro().catch(() => console.warn("Intro unavailable")),
+      30000,
+    ).unref();
+  });
   loadOwner().catch(() => console.warn("Moderator unavailable"));
   if (PORT !== "0")
     setInterval(

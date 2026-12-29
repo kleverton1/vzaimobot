@@ -8,13 +8,23 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
     PORT: "0",
     DB_PATH: ":memory:",
   });
-  const { server } = await import("./index.js");
+  const { server, setupIntro } = await import("./index.js");
   t.after(() => server.close());
+  const descriptions = new Map();
   const request = fetch,
     photos = [],
     sent = [];
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     const data = JSON.parse(opts.body);
+    if (url.endsWith("setMyDescription"))
+      descriptions.set(data.language_code, data.description);
+    if (url.endsWith("getMyDescription"))
+      return {
+        json: async () => ({
+          ok: true,
+          result: { description: descriptions.get(data.language_code) || "" },
+        }),
+      };
     if (url.endsWith("sendPhoto")) {
       photos.push(data);
       if (data.chat_id === 3) throw Error("Photo unavailable");
@@ -28,7 +38,7 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
           username: "example",
         }
       : url.endsWith("getMe")
-        ? { id: 90 }
+        ? { id: 90, username: "vzaimobot_dev_bot" }
         : { status: "administrator" };
     return { json: async () => ({ ok: true, result }) };
   });
@@ -77,4 +87,10 @@ test("private Telegram chooser binds request to user and consumes it once", asyn
   assert.match(sent.at(-1).text, /Добро пожаловать/);
   await post(3, { text: "/paysupport" });
   assert.match(sent.at(-1).text, /номер платежа/);
+  await setupIntro();
+  assert.ok(descriptions.get("ru").length <= 512);
+  assert.match(descriptions.get(undefined), /Добро пожаловать/);
+  descriptions.set("ru", "custom");
+  await setupIntro();
+  assert.equal(descriptions.get("ru"), "custom");
 });
