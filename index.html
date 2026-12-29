@@ -3045,15 +3045,15 @@
       v.price.oninput = v.budget.oninput = update;
       return update;
     }
-    function shareForm() {
+    function shareForm(net = platform, action = intent) {
       show(
-        networks[platform],
+        networks[net],
         '<form data-form="sharePost"><label>Действие<select name="kind">' +
           Object.entries(socialActions)
             .map(([v, n]) => '<option value="' + v + '">' + n + "</option>")
             .join("") +
           '</select></label><label id="urlTitle"></label><input id="urlInput" name="url" type="url" required maxlength="1024"><p>' +
-          (platform === "threads"
+          (net === "threads"
             ? "Вставьте прямую ссылку или скопируйте её через «Поделиться» в Threads."
             : "Укажите прямую ссылку без сокращений.") +
           "</p>" +
@@ -3062,14 +3062,15 @@
       );
       const f = $("#body form"),
         v = f.elements;
+      f.dataset.net = net;
       f.dataset.nonce = crypto.randomUUID();
-      v.kind.value = intent === "all" ? "like" : intent;
+      v.kind.value = action === "all" ? "like" : action;
       const updateCost = bindBudget(f);
       v.kind.onchange = () => {
         v.price.value = socialPrice[v.kind.value];
         updateCost();
         const sub = v.kind.value === "subscribe";
-        v.url.placeholder = examples[platform][+sub];
+        v.url.placeholder = examples[net][+sub];
         $("#urlTitle").textContent = sub
           ? "Ссылка на профиль или канал"
           : "Ссылка на публикацию";
@@ -3541,12 +3542,7 @@
             )
             .join(""),
         );
-      if (key === "compose") {
-        platform = value;
-        intent = "all";
-        render();
-        return shareForm();
-      }
+      if (key === "compose") return shareForm(value, "all");
       if (key === "platform") {
         category = 0;
         kindFilter = "all";
@@ -3566,12 +3562,13 @@
       if (key === "sharePost") {
         await api("share", {
           op: "add",
-          net: platform,
+          net: form.dataset.net,
           kind: form.elements.kind.value,
           url: form.elements.url.value,
           nonce: form.dataset.nonce,
           ...budgetValues(form),
         });
+        platform = form.dataset.net;
         intent = "all";
         render();
         modal.close();
